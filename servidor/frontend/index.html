@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CineLock — Exclusão Mútua Distribuída</title>
+<style>
+  :root {
+    --bg: #12100e; --painel: #1c1916; --borda: #2e2a25; --texto: #ece6dc; --fraco: #8f877b;
+    --livre: #3a352e; --a: #4f9dde; --b: #5cc28a; --c: #c58ae0;
+    --perigo: #ff4d4d; --lock: #f2b632; --ok: #5cc28a;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--texto);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between;
+           padding: 16px 28px; border-bottom: 1px solid var(--borda); }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  h1 small { color: var(--fraco); font-weight: 400; font-size: 13px; margin-left: 10px; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--fraco); margin: 0 0 12px; }
+  main { display: grid; grid-template-columns: 1fr 380px; gap: 20px; padding: 20px 28px; }
+  .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 18px; }
+  .coluna { display: flex; flex-direction: column; gap: 20px; }
+
+  /* modo */
+  .modo { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
+  .chave { width: 52px; height: 28px; border-radius: 14px; background: var(--perigo); position: relative; transition: .2s; }
+  .chave::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px;
+                  border-radius: 50%; background: #fff; transition: .2s; }
+  .modo.on .chave { background: var(--ok); }
+  .modo.on .chave::after { left: 27px; }
+  .modo b { font-size: 15px; min-width: 90px; }
+
+  /* sala */
+  .tela { height: 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; margin: 4px 60px 6px;
+          background: linear-gradient(#d8cfc2, #6b645a); box-shadow: 0 6px 30px rgba(236,230,220,.25); }
+  .tela-rotulo { text-align: center; color: var(--fraco); font-size: 11px; letter-spacing: 4px; margin-bottom: 26px; }
+  .sala { display: grid; grid-template-columns: 26px repeat(8, 1fr); gap: 10px; max-width: 640px; margin: 0 auto; }
+  .fila-rotulo { display: flex; align-items: center; color: var(--fraco); font-weight: 600; }
+  .assento { position: relative; aspect-ratio: 1.15; border-radius: 9px 9px 4px 4px; border: 2px solid transparent;
+             background: var(--livre); cursor: pointer; display: flex; align-items: center; justify-content: center;
+             font-size: 12px; font-weight: 600; color: #cfc6b8; transition: transform .1s, background .2s; }
+  .assento:hover { transform: translateY(-2px); }
+  .assento.sel { outline: 2px dashed var(--texto); outline-offset: 3px; }
+  .assento.srv-a { background: var(--a); color: #0b1a26; }
+  .assento.srv-b { background: var(--b); color: #0b2216; }
+  .assento.srv-c { background: var(--c); color: #24102e; }
+  .assento.dup { background: var(--perigo); color: #fff; animation: pulso .9s infinite; }
+  .assento.travado { border-color: var(--lock); box-shadow: 0 0 14px rgba(242,182,50,.6); }
+  .selo { position: absolute; top: -8px; right: -8px; min-width: 20px; height: 20px; border-radius: 10px;
+          padding: 0 5px; font-size: 11px; display: flex; align-items: center; justify-content: center;
+          background: #fff; color: #000; font-weight: 700; }
+  .selo.fila { background: var(--lock); top: auto; bottom: -8px; }
+  @keyframes pulso { 50% { box-shadow: 0 0 0 6px rgba(255,77,77,.25); } }
+  .legenda { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 24px; color: var(--fraco); font-size: 12px; }
+  .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+
+  /* controles */
+  .controles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+  label { display: block; color: var(--fraco); font-size: 12px; margin-bottom: 4px; }
+  input, select { width: 100%; background: var(--bg); color: var(--texto); border: 1px solid var(--borda);
+                  border-radius: 6px; padding: 8px; font: inherit; margin-bottom: 10px; }
+  button { width: 100%; border: 0; border-radius: 6px; padding: 10px; font: inherit; font-weight: 600; cursor: pointer;
+           background: var(--texto); color: var(--bg); }
+  button:hover { filter: brightness(.9); }
+  button.perigo { background: var(--perigo); color: #fff; }
+  button.lock { background: var(--lock); color: #000; }
+  button.sec { background: transparent; color: var(--texto); border: 1px solid var(--borda); margin-top: 8px; }
+  .dica { color: var(--fraco); font-size: 12px; margin: 6px 0 0; }
+
+  /* resultados */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
+  th { color: var(--fraco); font-weight: 500; }
+  .tag { padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+  .tag.ok { background: rgba(92,194,138,.2); color: var(--ok); }
+  .tag.ruim { background: rgba(255,77,77,.2); color: var(--perigo); }
+
+  /* coordenador */
+  .lock-item { border: 1px solid var(--lock); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+  .lock-item .topo { display: flex; justify-content: space-between; font-weight: 600; }
+  .barra { height: 4px; background: var(--borda); border-radius: 2px; margin: 8px 0; overflow: hidden; }
+  .barra div { height: 100%; background: var(--lock); transition: width .25s linear; }
+  .fila-lista { color: var(--fraco); font-size: 12px; word-break: break-word; }
+  .vazio { color: var(--fraco); font-style: italic; }
+  .log { font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; max-height: 360px; overflow-y: auto; }
+  .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ev-CONCEDE { color: var(--ok); } .ev-ENFILEIRA { color: var(--fraco); } .ev-LIBERA { color: var(--a); }
+  .ev-EXPIRA { color: var(--perigo); font-weight: 700; } .ev-DESISTE, .ev-IGNORA { color: var(--lock); }
+  .status { font-size: 12px; color: var(--fraco); }
+  .status .pt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 10px; background: var(--perigo); }
+  .status .pt.on { background: var(--ok); }
+  #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--texto); color: var(--bg);
+           padding: 10px 18px; border-radius: 8px; font-weight: 600; opacity: 0; transition: .25s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎬 CineLock <small>Exclusão mútua distribuída — reserva de assentos</small></h1>
+  <div style="display:flex; align-items:center; gap:24px">
+    <div class="status" id="status"></div>
+    <div class="modo" id="modo" title="Liga/desliga o coordenador de lock">
+      <div class="chave"></div><b id="modo-txt">…</b>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="coluna">
+    <section class="painel">
+      <div class="tela"></div>
+      <div class="tela-rotulo">TELA</div>
+      <div class="sala" id="sala"></div>
+      <div class="legenda">
+        <span><i style="background:var(--livre)"></i>livre</span>
+        <span><i style="background:var(--a)"></i>reservado via servidor-a</span>
+        <span><i style="background:var(--b)"></i>via servidor-b</span>
+        <span><i style="background:var(--c)"></i>via servidor-c</span>
+        <span><i style="background:var(--perigo)"></i>DUPLICADO</span>
+        <span><i style="border:2px solid var(--lock)"></i>lock em uso</span>
+      </div>
+    </section>
+
+    <section class="painel controles">
+      <div>
+        <h2>Reserva manual</h2>
+        <label>Seu nome</label>
+        <input id="nome" value="Maria">
+        <label>Enviar para</label>
+        <select id="srv">
+          <option value="0">servidor-a (:8001)</option>
+          <option value="1">servidor-b (:8002)</option>
+          <option value="2">servidor-c (:8003)</option>
+        </select>
+        <p class="dica">Clique num assento para reservá-lo.</p>
+      </div>
+      <div>
+        <h2>Ataque concorrente</h2>
+        <label>Assento alvo (clique com Shift no mapa)</label>
+        <input id="alvo" value="C7">
+        <label>Clientes simultâneos: <b id="n-txt">20</b></label>
+        <input id="n" type="range" min="2" max="60" value="20">
+        <button class="perigo" id="atacar">⚡ Disparar todos ao mesmo tempo</button>
+      </div>
+      <div>
+        <h2>Falhas e estado</h2>
+        <button class="lock" id="cair">💀 Servidor cai segurando o lock do alvo</button>
+        <p class="dica">Um "servidor fantasma" pega o lock e nunca libera. Depois tente reservar o alvo e veja o lease expirar.</p>
+        <button class="sec" id="resetar">Apagar todas as reservas</button>
+      </div>
+    </section>
+
+    <section class="painel">
+      <h2>Resultados dos ataques</h2>
+      <table>
+        <thead><tr><th>#</th><th>Modo</th><th>Assento</th><th>Clientes</th><th>Aceitas</th><th>Recusadas</th><th>Tempo</th><th>Veredito</th></tr></thead>
+        <tbody id="resultados"><tr><td colspan="8" class="vazio">Nenhum ataque ainda.</td></tr></tbody>
+      </table>
+    </section>
+  </div>
+
+  <div class="coluna">
+    <section class="painel">
+      <h2>Coordenador — locks em uso</h2>
+      <div id="locks"><div class="vazio">Nenhum lock concedido.</div></div>
+    </section>
+    <section class="painel">
+      <h2>Coordenador — eventos</h2>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const H = location.hostname || "localhost";
+const SERVIDORES = [8001, 8002, 8003].map(p => `http://${H}:${p}`);
+const COORD = `http://${H}:8000`;
+const FILAS = "ABCDE", COLS = 8;
+let estadoAssentos = {}, estadoLocks = {}, lockAtivo = true, ataques = 0, leasePadrao = 5;
+
+const $ = id => document.getElementById(id);
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+
+// ---------- montar a sala
+const sala = $("sala");
+for (const f of FILAS) {
+  sala.insertAdjacentHTML("beforeend", `<div class="fila-rotulo">${f}</div>`);
+  for (let c = 1; c <= COLS; c++) {
+    const el = document.createElement("div");
+    el.className = "assento"; el.id = "s-" + f + c; el.textContent = f + c;
+    el.onclick = ev => ev.shiftKey ? selecionarAlvo(f + c) : reservar(f + c);
+    sala.appendChild(el);
+  }
+}
+function selecionarAlvo(id) { $("alvo").value = id; desenhar(); }
+
+// ---------- desenhar
+function desenhar() {
+  const alvo = $("alvo").value.toUpperCase();
+  for (const f of FILAS) for (let c = 1; c <= COLS; c++) {
+    const id = f + c, el = $("s-" + id), rs = estadoAssentos[id] || [], lk = estadoLocks[id];
+    el.className = "assento";
+    el.innerHTML = id;
+    if (rs.length === 1) el.classList.add("srv-" + rs[0].servidor.slice(-1));
+    if (rs.length > 1) { el.classList.add("dup"); el.innerHTML += `<span class="selo">×${rs.length}</span>`; }
+    if (lk) { el.classList.add("travado"); if (lk.fila.length) el.innerHTML += `<span class="selo fila">${lk.fila.length}</span>`; }
+    if (id === alvo) el.classList.add("sel");
+    el.title = rs.length ? rs.map(r => `${r.cliente} (${r.servidor}, token ${r.token ?? "—"})`).join("\n") : "livre";
+  }
+}
+
+function desenharCoordenador(e) {
+  leasePadrao = e.lease_padrao;
+  $("locks").innerHTML = e.locks.length ? e.locks.map(l => `
+    <div class="lock-item">
+      <div class="topo"><span>🔒 ${l.recurso}</span><span>token #${l.token}</span></div>
+      <div>dono: <b>${l.dono}</b></div>
+      <div class="barra"><div style="width:${Math.min(100, l.expira_em_s / leasePadrao * 100)}%"></div></div>
+      <div class="fila-lista">lease: ${l.expira_em_s.toFixed(1)}s · fila (${l.fila.length}): ${l.fila.join(", ") || "vazia"}</div>
+    </div>`).join("") : `<div class="vazio">Nenhum lock concedido.</div>`;
+  $("log").innerHTML = e.eventos.slice().reverse().map(ev => {
+    const h = new Date(ev.t * 1000).toLocaleTimeString("pt-BR", { hour12: false });
+    const tok = ev.token ? ` #${ev.token}` : "";
+    return `<div class="ev-${ev.tipo}">${h} ${ev.tipo.padEnd(9, " ")} ${ev.recurso} ${ev.dono}${tok}</div>`;
+  }).join("") || `<div class="vazio">Sem eventos.</div>`;
+}
+
+// ---------- polling
+const online = { srv: false, coord: false };
+async function atualizarAssentos() {
+  try {
+    const d = await (await fetch(SERVIDORES[0] + "/assentos")).json();
+    estadoAssentos = Object.fromEntries(d.assentos.map(a => [a.id, a.reservas]));
+    lockAtivo = d.lock_ativo; online.srv = true;
+    $("modo").classList.toggle("on", lockAtivo);
+    $("modo-txt").textContent = lockAtivo ? "COM lock" : "SEM lock";
+  } catch { online.srv = false; }
+  desenhar(); status();
+}
+async function atualizarCoordenador() {
+  try {
+    const e = await (await fetch(COORD + "/estado")).json();
+    estadoLocks = Object.fromEntries(e.locks.map(l => [l.recurso, l]));
+    online.coord = true; desenharCoordenador(e);
+  } catch { online.coord = false; estadoLocks = {}; }
+  status();
+}
+function status() {
+  $("status").innerHTML = `servidores<span class="pt ${online.srv ? "on" : ""}"></span>` +
+                          `coordenador<span class="pt ${online.coord ? "on" : ""}"></span>`;
+}
+setInterval(atualizarAssentos, 500);
+setInterval(atualizarCoordenador, 250);
+atualizarAssentos(); atualizarCoordenador();
+
+// ---------- ações
+async function reservar(id) {
+  const url = SERVIDORES[$("srv").value];
+  toast(`Pedindo ${id}…`);
+  try {
+    const r = await fetch(url + "/reservar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assento: id, cliente: $("nome").value || "anônimo" }) });
+    const d = await r.json();
+    toast(r.ok ? `✅ ${id} reservado via ${d.servidor}${d.token ? " (token #" + d.token + ")" : ""}` : `❌ ${d.detail}`);
+  } catch { toast("Servidor fora do ar"); }
+  atualizarAssentos();
+}
+
+$("modo").onclick = async () => {
+  await fetch(SERVIDORES[0] + "/admin/modo", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lock_ativo: !lockAtivo }) });
+  atualizarAssentos();
+};
+$("n").oninput = () => $("n-txt").textContent = $("n").value;
+$("alvo").oninput = desenhar;
+$("resetar").onclick = async () => { await fetch(SERVIDORES[0] + "/admin/resetar", { method: "POST" }); toast("Reservas apagadas"); atualizarAssentos(); };
+
+$("cair").onclick = async () => {
+  const alvo = $("alvo").value.toUpperCase();
+  fetch(COORD + "/simular/servidor-caido", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recurso: alvo }) });
+  toast(`💀 servidor-fantasma pegou o lock de ${alvo} e caiu`);
+};
+
+$("atacar").onclick = async () => {
+  const alvo = $("alvo").value.toUpperCase(), n = +$("n").value, modo = lockAtivo;
+  const btn = $("atacar"); btn.disabled = true; btn.textContent = "Disparando…";
+  const t0 = performance.now();
+  const resp = await Promise.all(Array.from({ length: n }, (_, i) =>
+    fetch(SERVIDORES[i % 3] + "/reservar", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assento: alvo, cliente: `cliente-${String(i).padStart(2, "0")}` }) })
+      .then(r => r.status).catch(() => 0)));
+  const dt = (performance.now() - t0) / 1000;
+  await atualizarAssentos();
+  const noBanco = (estadoAssentos[alvo] || []).length;
+  const ok = noBanco <= 1;
+  ataques++;
+  const linha = `<tr><td>${ataques}</td><td>${modo ? "COM lock" : "SEM lock"}</td><td>${alvo}</td><td>${n}</td>
+    <td>${resp.filter(s => s === 200).length}</td><td>${resp.filter(s => s === 409).length}</td><td>${dt.toFixed(2)}s</td>
+    <td><span class="tag ${ok ? "ok" : "ruim"}">${ok ? "1 reserva ✔" : noBanco + " DUPLICADAS"}</span></td></tr>`;
+  const tb = $("resultados"); if (ataques === 1) tb.innerHTML = ""; tb.insertAdjacentHTML("afterbegin", linha);
+  btn.disabled = false; btn.textContent = "⚡ Disparar todos ao mesmo tempo";
+  toast(ok ? "Exclusão mútua garantida: só 1 reserva" : `Condição de corrida: ${noBanco} reservas para ${alvo}!`);
+};
+</script>
+</body>
+</html>

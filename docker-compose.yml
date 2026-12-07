@@ -1,0 +1,57 @@
+# Sistema de reserva de assentos com exclusão mútua distribuída
+#   http://localhost:8001  -> frontend (servido pelo servidor-a)
+#   http://localhost:8000  -> coordenador de lock
+services:
+  banco:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cinema
+      POSTGRES_PASSWORD: cinema
+      POSTGRES_DB: cinema
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cinema"]
+      interval: 2s
+      retries: 15
+    ports:
+      - "5432:5432"
+
+  coordenador:
+    build: ./coordenador
+    environment:
+      LEASE_SEGUNDOS: "5"
+      ESPERA_MAXIMA_SEGUNDOS: "20"
+    ports:
+      - "8000:8000"
+
+  servidor-a: &servidor
+    build: ./servidor
+    environment: &env_servidor
+      NOME_SERVIDOR: servidor-a
+      DATABASE_URL: postgresql://cinema:cinema@banco:5432/cinema
+      COORDENADOR_URL: http://coordenador:8000
+      ATRASO_CORRIDA_SEGUNDOS: "0.3"
+    depends_on:
+      banco:
+        condition: service_healthy
+      coordenador:
+        condition: service_started
+    ports:
+      - "8001:8000"
+
+  servidor-b:
+    <<: *servidor
+    environment:
+      <<: *env_servidor
+      NOME_SERVIDOR: servidor-b
+    ports:
+      - "8002:8000"
+
+  servidor-c:
+    <<: *servidor
+    environment:
+      <<: *env_servidor
+      NOME_SERVIDOR: servidor-c
+    ports:
+      - "8003:8000"
