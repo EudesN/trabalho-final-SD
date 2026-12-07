@@ -3,309 +3,634 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CineLock — Exclusão Mútua Distribuída</title>
+<title>CineLock · Reserva de assentos com exclusão mútua</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10' stroke='%23C98A00' stroke-width='2'/%3E%3Crect x='6' y='10' width='12' height='8' rx='2' fill='%23161A2E'/%3E%3Cpath d='M3.5 12.5V20M20.5 12.5V20M3.5 18h17' stroke='%23161A2E' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
+  /* ------------------------------------------------------------------ tokens
+     Identidade: azul-marinho de sala escura + âmbar do cadeado.
+     O âmbar só aparece onde há LOCK; o vermelho só onde há DUPLICAÇÃO. */
   :root {
-    --bg: #12100e; --painel: #1c1916; --borda: #2e2a25; --texto: #ece6dc; --fraco: #8f877b;
-    --livre: #3a352e; --a: #4f9dde; --b: #5cc28a; --c: #c58ae0;
-    --perigo: #ff4d4d; --lock: #f2b632; --ok: #5cc28a;
+    --fundo: #F1F2F6;
+    --superficie: #FFFFFF;
+    --tinta: #161A2E;
+    --tinta-2: #4E546B;
+    --tinta-3: #6F7590;
+    --linha: #DCDFE8;
+    --linha-forte: #C4C8D6;
+    --livre: #E7E9F0;
+
+    --lock: #E3A21A;
+    --lock-texto: #855A00;
+    --lock-fundo: #FCF3DF;
+    --dup: #D0243A;
+    --dup-fundo: #FBE7EA;
+    --ok: #18794E;
+    --ok-fundo: #E3F3EA;
+
+    --raio: 14px;
+    --raio-in: 8px;
+    --sombra: 0 1px 2px rgb(22 26 46 / .06), 0 4px 16px -4px rgb(22 26 46 / .08);
+    --ease: cubic-bezier(.2, 0, 0, 1);
+    --fonte: "Schibsted Grotesk", ui-sans-serif, system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--texto);
-         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { display: flex; align-items: center; justify-content: space-between;
-           padding: 16px 28px; border-bottom: 1px solid var(--borda); }
-  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
-  h1 small { color: var(--fraco); font-weight: 400; font-size: 13px; margin-left: 10px; }
-  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--fraco); margin: 0 0 12px; }
-  main { display: grid; grid-template-columns: 1fr 380px; gap: 20px; padding: 20px 28px; }
-  .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 18px; }
-  .coluna { display: flex; flex-direction: column; gap: 20px; }
+  html { -webkit-font-smoothing: antialiased; }
+  body { margin: 0; background: var(--fundo); color: var(--tinta);
+         font: 15px/1.5 var(--fonte); }
+  ::selection { background: var(--lock-fundo); color: var(--tinta); }
+  :focus-visible { outline: 2px solid var(--tinta); outline-offset: 2px; border-radius: 6px; }
+  h1, h2, h3 { margin: 0; line-height: 1.2; text-wrap: balance; }
+  p { margin: 0; text-wrap: pretty; }
+  .num { font-variant-numeric: tabular-nums; }
+  svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
+          stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* modo */
-  .modo { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
-  .chave { width: 52px; height: 28px; border-radius: 14px; background: var(--perigo); position: relative; transition: .2s; }
-  .chave::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px;
-                  border-radius: 50%; background: #fff; transition: .2s; }
-  .modo.on .chave { background: var(--ok); }
-  .modo.on .chave::after { left: 27px; }
-  .modo b { font-size: 15px; min-width: 90px; }
+  /* ------------------------------------------------------------------ topo */
+  header { display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
+           padding: 16px 32px; background: var(--superficie); border-bottom: 1px solid var(--linha); }
+  .marca { display: flex; align-items: center; gap: 12px; flex: 1 1 320px; min-width: 0; }
+  .marca svg { width: 36px; height: 36px; flex: none; }
+  .marca p { max-width: 52ch; }
+  .marca h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .marca p { color: var(--tinta-2); font-size: 13px; }
 
-  /* sala */
-  .tela { height: 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; margin: 4px 60px 6px;
-          background: linear-gradient(#d8cfc2, #6b645a); box-shadow: 0 6px 30px rgba(236,230,220,.25); }
-  .tela-rotulo { text-align: center; color: var(--fraco); font-size: 11px; letter-spacing: 4px; margin-bottom: 26px; }
-  .sala { display: grid; grid-template-columns: 26px repeat(8, 1fr); gap: 10px; max-width: 640px; margin: 0 auto; }
-  .fila-rotulo { display: flex; align-items: center; color: var(--fraco); font-weight: 600; }
-  .assento { position: relative; aspect-ratio: 1.15; border-radius: 9px 9px 4px 4px; border: 2px solid transparent;
-             background: var(--livre); cursor: pointer; display: flex; align-items: center; justify-content: center;
-             font-size: 12px; font-weight: 600; color: #cfc6b8; transition: transform .1s, background .2s; }
-  .assento:hover { transform: translateY(-2px); }
-  .assento.sel { outline: 2px dashed var(--texto); outline-offset: 3px; }
-  .assento.srv-a { background: var(--a); color: #0b1a26; }
-  .assento.srv-b { background: var(--b); color: #0b2216; }
-  .assento.srv-c { background: var(--c); color: #24102e; }
-  .assento.dup { background: var(--perigo); color: #fff; animation: pulso .9s infinite; }
-  .assento.travado { border-color: var(--lock); box-shadow: 0 0 14px rgba(242,182,50,.6); }
-  .selo { position: absolute; top: -8px; right: -8px; min-width: 20px; height: 20px; border-radius: 10px;
-          padding: 0 5px; font-size: 11px; display: flex; align-items: center; justify-content: center;
-          background: #fff; color: #000; font-weight: 700; }
-  .selo.fila { background: var(--lock); top: auto; bottom: -8px; }
-  @keyframes pulso { 50% { box-shadow: 0 0 0 6px rgba(255,77,77,.25); } }
-  .legenda { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 24px; color: var(--fraco); font-size: 12px; }
-  .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .nos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .no { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+        font-size: 12.5px; font-weight: 500; background: var(--fundo); color: var(--tinta-2);
+        transition: background-color .2s var(--ease), color .2s var(--ease); }
+  .no::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dup); }
+  .no.on::before { background: var(--ok); }
+  .no.off { background: var(--dup-fundo); color: var(--dup); }
 
-  /* controles */
-  .controles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-  label { display: block; color: var(--fraco); font-size: 12px; margin-bottom: 4px; }
-  input, select { width: 100%; background: var(--bg); color: var(--texto); border: 1px solid var(--borda);
-                  border-radius: 6px; padding: 8px; font: inherit; margin-bottom: 10px; }
-  button { width: 100%; border: 0; border-radius: 6px; padding: 10px; font: inherit; font-weight: 600; cursor: pointer;
-           background: var(--texto); color: var(--bg); }
-  button:hover { filter: brightness(.9); }
-  button.perigo { background: var(--perigo); color: #fff; }
-  button.lock { background: var(--lock); color: #000; }
-  button.sec { background: transparent; color: var(--texto); border: 1px solid var(--borda); margin-top: 8px; }
-  .dica { color: var(--fraco); font-size: 12px; margin: 6px 0 0; }
+  .modo { display: inline-flex; padding: 4px; gap: 4px; border-radius: 12px; background: var(--fundo); }
+  .modo button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent;
+                 font: inherit; font-weight: 600; font-size: 14px; color: var(--tinta-2);
+                 padding: 8px 14px; min-height: 40px; border-radius: 8px; cursor: pointer;
+                 transition: background-color .15s var(--ease), color .15s var(--ease), scale .1s var(--ease); }
+  .modo button:hover { color: var(--tinta); }
+  .modo button:active { scale: .96; }
+  .modo button[aria-pressed="true"] { background: var(--superficie); color: var(--tinta); box-shadow: var(--sombra); }
+  .modo button[data-lock="false"][aria-pressed="true"] { color: var(--dup); }
+  .modo button[data-lock="true"][aria-pressed="true"] svg { color: var(--lock); }
 
-  /* resultados */
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
-  th { color: var(--fraco); font-weight: 500; }
-  .tag { padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 700; }
-  .tag.ok { background: rgba(92,194,138,.2); color: var(--ok); }
-  .tag.ruim { background: rgba(255,77,77,.2); color: var(--perigo); }
+  /* ------------------------------------------------------------------ layout */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px;
+         padding: 24px 32px 40px; max-width: 1600px; margin: 0 auto; }
+  .col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  section { background: var(--superficie); border-radius: var(--raio); box-shadow: var(--sombra); padding: 24px; }
+  .cab { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+  .cab h2 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .cab p { color: var(--tinta-2); font-size: 13.5px; }
 
-  /* coordenador */
-  .lock-item { border: 1px solid var(--lock); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
-  .lock-item .topo { display: flex; justify-content: space-between; font-weight: 600; }
-  .barra { height: 4px; background: var(--borda); border-radius: 2px; margin: 8px 0; overflow: hidden; }
-  .barra div { height: 100%; background: var(--lock); transition: width .25s linear; }
-  .fila-lista { color: var(--fraco); font-size: 12px; word-break: break-word; }
-  .vazio { color: var(--fraco); font-style: italic; }
-  .log { font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; max-height: 360px; overflow-y: auto; }
-  .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ev-CONCEDE { color: var(--ok); } .ev-ENFILEIRA { color: var(--fraco); } .ev-LIBERA { color: var(--a); }
-  .ev-EXPIRA { color: var(--perigo); font-weight: 700; } .ev-DESISTE, .ev-IGNORA { color: var(--lock); }
-  .status { font-size: 12px; color: var(--fraco); }
-  .status .pt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin: 0 4px 0 10px; background: var(--perigo); }
-  .status .pt.on { background: var(--ok); }
-  #toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--texto); color: var(--bg);
-           padding: 10px 18px; border-radius: 8px; font-weight: 600; opacity: 0; transition: .25s; pointer-events: none; }
-  #toast.show { opacity: 1; }
+  .aviso { display: none; align-items: center; gap: 12px; margin: 24px 32px 0; padding: 14px 18px;
+           border-radius: 12px; background: var(--dup-fundo); color: var(--dup); font-weight: 500; }
+  .aviso.on { display: flex; }
+  .aviso code { font: 13px var(--mono); background: var(--superficie); padding: 2px 6px; border-radius: 4px; color: var(--tinta); }
+
+  /* ------------------------------------------------------------------ experimentos */
+  .ajustes { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; color: var(--tinta-2); font-size: 13.5px; }
+  .ajustes b { color: var(--tinta); }
+  .ajustes input[type=range] { width: 140px; accent-color: var(--tinta); vertical-align: middle; }
+  .passos { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+            border: 1px solid var(--linha); border-radius: 12px; }
+  .passo { padding: 20px; display: flex; flex-direction: column; gap: 10px; }
+  .passo + .passo { border-left: 1px solid var(--linha); }
+  .passo .n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+              font-size: 13px; font-weight: 700; background: var(--fundo); color: var(--tinta-2); }
+  .passo.feito .n { background: var(--tinta); color: #fff; }
+  .passo h3 { font-size: 15.5px; font-weight: 650; }
+  .passo p.o-que { color: var(--tinta-2); font-size: 13.5px; flex: 1; }
+  .resultado { font-size: 13.5px; font-weight: 500; padding: 10px 12px; border-radius: var(--raio-in);
+               display: none; align-items: flex-start; gap: 8px; }
+  .resultado.on { display: flex; }
+  .resultado.ruim { background: var(--dup-fundo); color: var(--dup); }
+  .resultado.bom { background: var(--ok-fundo); color: var(--ok); }
+  .resultado.info { background: var(--lock-fundo); color: var(--lock-texto); }
+  .resultado svg { margin-top: 1px; }
+
+  /* ------------------------------------------------------------------ botões */
+  .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+         border: 0; border-radius: var(--raio-in); min-height: 40px; padding: 0 16px; cursor: pointer;
+         font: inherit; font-weight: 600; font-size: 14px; background: var(--tinta); color: #fff;
+         transition: background-color .15s var(--ease), scale .1s var(--ease), opacity .15s var(--ease); }
+  .btn:hover { background: #2A3050; }
+  .btn:active { scale: .96; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; scale: 1; }
+  .btn.sec { background: var(--superficie); color: var(--tinta); box-shadow: inset 0 0 0 1px var(--linha-forte); }
+  .btn.sec:hover { background: var(--fundo); }
+  .btn.largo { width: 100%; }
+  /* ícone de "rodando" entra por cima do ícone normal (escala + blur, sem trocar layout) */
+  .btn .ic { position: relative; width: 18px; height: 18px; }
+  .btn .ic svg { position: absolute; inset: 0; transition: opacity .3s var(--ease), scale .3s var(--ease), filter .3s var(--ease); }
+  .btn .ic .gira { opacity: 0; scale: .25; filter: blur(4px); }
+  .btn[aria-busy="true"] .ic .base { opacity: 0; scale: .25; filter: blur(4px); }
+  .btn[aria-busy="true"] .ic .gira { opacity: 1; scale: 1; filter: blur(0); }
+  .btn[aria-busy="true"] .ic .gira path { animation: girar .8s linear infinite; transform-origin: 12px 12px; }
+  @keyframes girar { to { transform: rotate(360deg); } }
+
+  /* ------------------------------------------------------------------ sala */
+  .sala-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
+  .tela { height: 10px; margin: 4px 48px 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+          background: linear-gradient(var(--linha-forte), var(--livre)); }
+  .tela-rot { text-align: center; color: var(--tinta-3); font-size: 12px; margin-bottom: 20px; }
+  .sala { display: grid; grid-template-columns: 22px repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .sala .fila { display: grid; place-items: center; color: var(--tinta-3); font-weight: 600; font-size: 13px; }
+  .assento { position: relative; aspect-ratio: 1.1; min-height: 40px; border: 0; padding: 0; cursor: pointer;
+             border-radius: 10px 10px 5px 5px; background: var(--livre); color: var(--tinta-2);
+             font: 600 12.5px var(--fonte); font-variant-numeric: tabular-nums;
+             transition: background-color .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease), translate .15s var(--ease); }
+  .assento:hover { translate: 0 -2px; }
+  .assento.reservado { background: var(--tinta); color: #fff; }
+  .assento.dup { background: var(--dup); color: #fff; }
+  .assento.travado { box-shadow: 0 0 0 3px var(--lock); }
+  .assento.sel::after { content: ""; position: absolute; inset: -6px; border-radius: 14px 14px 9px 9px;
+                        border: 2px dashed var(--tinta); pointer-events: none; }
+  .selo { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px;
+          border-radius: 10px; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+          background: var(--superficie); color: var(--tinta); box-shadow: 0 1px 3px rgb(22 26 46 / .25); }
+  .assento.dup .selo { color: var(--dup); }
+  .selo.fila { top: auto; bottom: -7px; background: var(--lock); color: var(--tinta); }
+  .srv { position: absolute; bottom: 3px; right: 5px; font-size: 9.5px; font-weight: 600; opacity: .7; }
+  .assento.dup { animation: alerta 1.4s var(--ease) infinite; }
+  @keyframes alerta { 50% { box-shadow: 0 0 0 6px rgb(208 36 58 / .18); } }
+
+  .legenda { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 20px; color: var(--tinta-2); font-size: 12.5px; }
+  .legenda span { display: inline-flex; align-items: center; gap: 6px; }
+  .legenda i { width: 14px; height: 12px; border-radius: 4px 4px 2px 2px; background: var(--livre); }
+
+  /* painel do assento */
+  .detalhe { border: 1px solid var(--linha); border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+  .detalhe h3 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+  .estado { font-size: 13.5px; color: var(--tinta-2); }
+  .estado b { color: var(--tinta); font-weight: 600; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+          font-size: 12.5px; font-weight: 600; }
+  .chip.livre { background: var(--fundo); color: var(--tinta-2); }
+  .chip.reservado { background: var(--tinta); color: #fff; }
+  .chip.dup { background: var(--dup-fundo); color: var(--dup); }
+  .chip.lock { background: var(--lock-fundo); color: var(--lock-texto); }
+  .reservas { list-style: none; padding: 0; margin: 0; font-size: 13px; max-height: 120px; overflow-y: auto; }
+  .reservas li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--fundo); }
+  .reservas li span:last-child { color: var(--tinta-3); }
+  .campo { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 500; color: var(--tinta-2); }
+  input[type=text] { font: inherit; font-size: 14px; color: var(--tinta); background: var(--superficie);
+                     border: 1px solid var(--linha-forte); border-radius: var(--raio-in); padding: 0 12px; min-height: 40px;
+                     transition: border-color .15s var(--ease); }
+  input[type=text]:focus-visible { outline: none; border-color: var(--tinta); box-shadow: 0 0 0 3px rgb(22 26 46 / .1); }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; background: var(--fundo); border-radius: 10px; }
+  .seg button { border: 0; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: var(--tinta-2);
+                min-height: 34px; border-radius: 6px; cursor: pointer;
+                transition: background-color .15s var(--ease), color .15s var(--ease); }
+  .seg button[aria-pressed="true"] { background: var(--superficie); color: var(--tinta); box-shadow: var(--sombra); }
+  .seg button:disabled { color: var(--tinta-3); text-decoration: line-through; cursor: not-allowed; }
+  .msg { font-size: 13px; min-height: 20px; color: var(--tinta-2); }
+  .msg.bom { color: var(--ok); } .msg.ruim { color: var(--dup); }
+
+  /* ------------------------------------------------------------------ coordenador */
+  .lock-item { border-radius: 12px; background: var(--lock-fundo); padding: 14px 16px; }
+  .lock-item + .lock-item { margin-top: 10px; }
+  .lock-item .topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .lock-item .topo b { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; }
+  .lock-item .topo b svg { color: var(--lock-texto); }
+  .lock-item .topo span { font-size: 12.5px; color: var(--lock-texto); }
+  .dono { font-size: 13.5px; margin-top: 6px; }
+  .barra { height: 6px; border-radius: 3px; background: rgb(227 162 26 / .22); margin: 10px 0 8px; overflow: hidden; }
+  .barra div { height: 100%; background: var(--lock); border-radius: 3px; transition: width .25s linear; }
+  .barra.fim div { background: var(--dup); }
+  .lock-item .rodape { font-size: 12.5px; color: var(--lock-texto); }
+  .vazio { color: var(--tinta-3); font-size: 13.5px; }
+
+  .log { list-style: none; padding: 0; margin: 0; max-height: 460px; overflow-y: auto; font-size: 13px; }
+  .log li { display: grid; grid-template-columns: 62px 1fr; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--fundo); align-items: baseline; }
+  .log time { font: 12px var(--mono); color: var(--tinta-3); }
+  .log .t { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--tinta-3); }
+  .log .CONCEDE .t { background: var(--lock); }
+  .log .LIBERA .t { background: var(--ok); }
+  .log .EXPIRA .t, .log .IGNORA .t { background: var(--dup); }
+  .log .EXPIRA, .log .IGNORA { color: var(--dup); font-weight: 600; }
+  .log .ENFILEIRA, .log .DESISTE { color: var(--tinta-2); }
+  .log code { font: 12px var(--mono); }
+
+  /* ------------------------------------------------------------------ histórico */
+  .tabela { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
+  th { color: var(--tinta-3); font-weight: 500; font-size: 12.5px; }
+  td.r, th.r { text-align: right; }
+
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--linha-forte); border-radius: 4px; }
+
+  @media (max-width: 1180px) {
+    main { grid-template-columns: 1fr; }
+    .sala-wrap { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 760px) {
+    header, main { padding-left: 16px; padding-right: 16px; }
+    .passos { grid-template-columns: 1fr; }
+    .passo + .passo { border-left: 0; border-top: 1px solid var(--linha); }
+    .sala { gap: 5px; }
+    .assento { font-size: 11px; min-height: 32px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: 0s !important; }
+  }
 </style>
 </head>
 <body>
+
+<!-- ícones: um traço, currentColor -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l8-10.5h-6z"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0zM12 16v5M4 4l16 16"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5M4 4v4.5h4.5"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a3 3 0 0 0 0 6v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a3 3 0 0 0 0-6z"/><path d="M14 5v14" stroke-dasharray="2 2"/></symbol>
+</svg>
+
 <header>
-  <h1>🎬 CineLock <small>Exclusão mútua distribuída — reserva de assentos</small></h1>
-  <div style="display:flex; align-items:center; gap:24px">
-    <div class="status" id="status"></div>
-    <div class="modo" id="modo" title="Liga/desliga o coordenador de lock">
-      <div class="chave"></div><b id="modo-txt">…</b>
+  <div class="marca">
+    <!-- marca: o encosto da poltrona é o corpo do cadeado -->
+    <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" stroke="var(--lock)" stroke-width="2"/>
+      <rect x="6" y="10" width="12" height="8" rx="2" fill="var(--tinta)"/>
+      <path d="M3.5 12.5V20M20.5 12.5V20M3.5 18h17" stroke="var(--tinta)" stroke-width="2"/>
+    </svg>
+    <div>
+      <h1>CineLock</h1>
+      <p>Três servidores vendem os mesmos assentos. O coordenador deixa só um por vez mexer em cada assento.</p>
     </div>
+  </div>
+  <div class="nos" id="nos" aria-label="Nós do sistema">
+    <span class="no" data-no="0">servidor-a</span>
+    <span class="no" data-no="1">servidor-b</span>
+    <span class="no" data-no="2">servidor-c</span>
+    <span class="no" data-no="coord">coordenador</span>
+  </div>
+  <div class="modo" role="group" aria-label="Modo de reserva">
+    <button data-lock="false" aria-pressed="false"><svg class="i"><use href="#i-unlock"/></svg>Sem coordenador</button>
+    <button data-lock="true" aria-pressed="true"><svg class="i"><use href="#i-lock"/></svg>Com coordenador</button>
   </div>
 </header>
 
+<div class="aviso" id="aviso" role="alert">
+  <svg class="i"><use href="#i-alert"/></svg>
+  <span>Não encontrei os servidores. Na pasta do projeto, rode <code>docker compose up --build</code> e recarregue a página.</span>
+</div>
+
 <main>
-  <div class="coluna">
-    <section class="painel">
-      <div class="tela"></div>
-      <div class="tela-rotulo">TELA</div>
-      <div class="sala" id="sala"></div>
-      <div class="legenda">
-        <span><i style="background:var(--livre)"></i>livre</span>
-        <span><i style="background:var(--a)"></i>reservado via servidor-a</span>
-        <span><i style="background:var(--b)"></i>via servidor-b</span>
-        <span><i style="background:var(--c)"></i>via servidor-c</span>
-        <span><i style="background:var(--perigo)"></i>DUPLICADO</span>
-        <span><i style="border:2px solid var(--lock)"></i>lock em uso</span>
+  <div class="col">
+
+    <section aria-labelledby="t-exp">
+      <div class="cab">
+        <h2 id="t-exp">Experimentos</h2>
+        <div class="ajustes">
+          <span>Assento alvo <b id="alvo-txt">C7</b> · clique no mapa para trocar</span>
+          <label>Clientes ao mesmo tempo <b class="num" id="n-txt">20</b>
+            <input id="n" type="range" min="2" max="60" value="20" aria-label="Clientes ao mesmo tempo"></label>
+        </div>
+      </div>
+      <ol class="passos">
+        <li class="passo" id="p1">
+          <span class="n">1</span>
+          <h3>Provocar a condição de corrida</h3>
+          <p class="o-que">Desliga o coordenador e manda todos os clientes reservarem o alvo de uma vez, espalhados pelos três servidores.</p>
+          <button class="btn largo" data-exp="1"><span class="ic"><svg class="i base"><use href="#i-zap"/></svg><svg class="i gira"><use href="#i-reset"/></svg></span>Disparar sem coordenador</button>
+          <div class="resultado" role="status"></div>
+        </li>
+        <li class="passo" id="p2">
+          <span class="n">2</span>
+          <h3>Repetir com o coordenador</h3>
+          <p class="o-que">Mesmo ataque, mas cada servidor pede o lock do assento antes de ler e gravar. Os pedidos formam uma fila.</p>
+          <button class="btn largo" data-exp="2"><span class="ic"><svg class="i base"><use href="#i-lock"/></svg><svg class="i gira"><use href="#i-reset"/></svg></span>Disparar com coordenador</button>
+          <div class="resultado" role="status"></div>
+        </li>
+        <li class="passo" id="p3">
+          <span class="n">3</span>
+          <h3>Derrubar quem segura o lock</h3>
+          <p class="o-que">Um servidor pega o lock do alvo e cai sem liberar. A Ana tenta reservar e espera o lease expirar.</p>
+          <button class="btn largo" data-exp="3"><span class="ic"><svg class="i base"><use href="#i-plug"/></svg><svg class="i gira"><use href="#i-reset"/></svg></span>Simular a queda</button>
+          <div class="resultado" role="status"></div>
+        </li>
+      </ol>
+    </section>
+
+    <section aria-labelledby="t-sala">
+      <div class="cab">
+        <h2 id="t-sala">Sala</h2>
+        <button class="btn sec" id="resetar"><svg class="i"><use href="#i-reset"/></svg>Apagar todas as reservas</button>
+      </div>
+      <div class="sala-wrap">
+        <div>
+          <div class="tela"></div>
+          <div class="tela-rot">tela</div>
+          <div class="sala" id="sala" role="grid" aria-label="Mapa de assentos"></div>
+          <div class="legenda">
+            <span><i></i>livre</span>
+            <span><i style="background:var(--tinta)"></i>reservado (a letra é o servidor)</span>
+            <span><i style="background:var(--dup)"></i>reservado mais de uma vez</span>
+            <span><i style="box-shadow:0 0 0 2px var(--lock)"></i>lock em uso</span>
+          </div>
+        </div>
+
+        <aside class="detalhe" aria-labelledby="d-id">
+          <div>
+            <h3 id="d-id">C7</h3>
+            <p class="estado" id="d-estado"></p>
+          </div>
+          <ul class="reservas" id="d-reservas"></ul>
+          <label class="campo">Nome do cliente
+            <input type="text" id="nome" value="Maria" autocomplete="off"></label>
+          <div class="campo" role="group" aria-label="Enviar para">
+            <span>Enviar para o servidor</span>
+            <div class="seg" id="srv">
+              <button aria-pressed="true" data-s="0" aria-label="servidor-a" title="servidor-a (:8001)">a</button>
+              <button aria-pressed="false" data-s="1" aria-label="servidor-b" title="servidor-b (:8002)">b</button>
+              <button aria-pressed="false" data-s="2" aria-label="servidor-c" title="servidor-c (:8003)">c</button>
+            </div>
+          </div>
+          <button class="btn largo" id="reservar"><span class="ic"><svg class="i base"><use href="#i-ticket"/></svg><svg class="i gira"><use href="#i-reset"/></svg></span><span id="reservar-txt">Reservar C7</span></button>
+          <p class="msg" id="d-msg" role="status"></p>
+        </aside>
       </div>
     </section>
 
-    <section class="painel controles">
-      <div>
-        <h2>Reserva manual</h2>
-        <label>Seu nome</label>
-        <input id="nome" value="Maria">
-        <label>Enviar para</label>
-        <select id="srv">
-          <option value="0">servidor-a (:8001)</option>
-          <option value="1">servidor-b (:8002)</option>
-          <option value="2">servidor-c (:8003)</option>
-        </select>
-        <p class="dica">Clique num assento para reservá-lo.</p>
+    <section aria-labelledby="t-hist">
+      <div class="cab">
+        <h2 id="t-hist">Histórico</h2>
+        <p>Cada experimento vira uma linha. Use esta tabela no relatório.</p>
       </div>
-      <div>
-        <h2>Ataque concorrente</h2>
-        <label>Assento alvo (clique com Shift no mapa)</label>
-        <input id="alvo" value="C7">
-        <label>Clientes simultâneos: <b id="n-txt">20</b></label>
-        <input id="n" type="range" min="2" max="60" value="20">
-        <button class="perigo" id="atacar">⚡ Disparar todos ao mesmo tempo</button>
+      <div class="tabela">
+        <table>
+          <thead><tr><th>#</th><th>Experimento</th><th>Assento</th><th class="r">Clientes</th><th class="r">Aceitas</th><th class="r">Recusadas</th><th class="r">No banco</th><th class="r">Tempo</th><th>Resultado</th></tr></thead>
+          <tbody id="hist"><tr><td colspan="9" class="vazio">Nenhum experimento ainda. Comece pelo passo 1.</td></tr></tbody>
+        </table>
       </div>
-      <div>
-        <h2>Falhas e estado</h2>
-        <button class="lock" id="cair">💀 Servidor cai segurando o lock do alvo</button>
-        <p class="dica">Um "servidor fantasma" pega o lock e nunca libera. Depois tente reservar o alvo e veja o lease expirar.</p>
-        <button class="sec" id="resetar">Apagar todas as reservas</button>
-      </div>
-    </section>
-
-    <section class="painel">
-      <h2>Resultados dos ataques</h2>
-      <table>
-        <thead><tr><th>#</th><th>Modo</th><th>Assento</th><th>Clientes</th><th>Aceitas</th><th>Recusadas</th><th>Tempo</th><th>Veredito</th></tr></thead>
-        <tbody id="resultados"><tr><td colspan="8" class="vazio">Nenhum ataque ainda.</td></tr></tbody>
-      </table>
     </section>
   </div>
 
-  <div class="coluna">
-    <section class="painel">
-      <h2>Coordenador — locks em uso</h2>
-      <div id="locks"><div class="vazio">Nenhum lock concedido.</div></div>
+  <div class="col">
+    <section aria-labelledby="t-locks">
+      <div class="cab"><h2 id="t-locks">Coordenador · locks em uso</h2></div>
+      <div id="locks"></div>
     </section>
-    <section class="painel">
-      <h2>Coordenador — eventos</h2>
-      <div class="log" id="log"></div>
+    <section aria-labelledby="t-log">
+      <div class="cab"><h2 id="t-log">O que o coordenador está fazendo</h2></div>
+      <ol class="log" id="log" aria-live="off"></ol>
     </section>
   </div>
 </main>
-<div id="toast"></div>
 
 <script>
 const H = location.hostname || "localhost";
 const SERVIDORES = [8001, 8002, 8003].map(p => `http://${H}:${p}`);
+const NOMES = ["servidor-a", "servidor-b", "servidor-c"];
 const COORD = `http://${H}:8000`;
 const FILAS = "ABCDE", COLS = 8;
-let estadoAssentos = {}, estadoLocks = {}, lockAtivo = true, ataques = 0, leasePadrao = 5;
+
+const est = { assentos: {}, locks: {}, lockAtivo: true, lease: 5, alvo: "C7", srv: 0,
+              online: [false, false, false], coord: false, ocupado: false, historico: 0, primeiraLeitura: false };
 
 const $ = id => document.getElementById(id);
-// Escapa texto vindo de usuários (nomes de clientes) antes de usar em innerHTML.
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
-  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
+const icone = (id, cls = "i") => `<svg class="${cls}"><use href="#i-${id}"/></svg>`;
+const seg = s => s.toFixed(1).replace(".", ",") + " s";
+const post = (url, corpo) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: corpo === undefined ? undefined : JSON.stringify(corpo) });
+const espera = ms => new Promise(r => setTimeout(r, ms));
+const servidorVivo = () => { const i = est.online.findIndex(Boolean); return SERVIDORES[i < 0 ? 0 : i]; };
 
-// ---------- montar a sala
+// ------------------------------------------------------------------ sala
 const sala = $("sala");
 for (const f of FILAS) {
-  sala.insertAdjacentHTML("beforeend", `<div class="fila-rotulo">${f}</div>`);
+  sala.insertAdjacentHTML("beforeend", `<div class="fila" aria-hidden="true">${f}</div>`);
   for (let c = 1; c <= COLS; c++) {
-    const el = document.createElement("div");
-    el.className = "assento"; el.id = "s-" + f + c; el.textContent = f + c;
-    el.onclick = ev => ev.shiftKey ? selecionarAlvo(f + c) : reservar(f + c);
-    sala.appendChild(el);
+    const b = document.createElement("button");
+    b.className = "assento"; b.id = "s-" + f + c; b.dataset.id = f + c;
+    b.onclick = () => selecionar(f + c);
+    sala.appendChild(b);
   }
 }
-function selecionarAlvo(id) { $("alvo").value = id; desenhar(); }
+function selecionar(id) { est.alvo = id; desenhar(); }
 
-// ---------- desenhar
 function desenhar() {
-  const alvo = $("alvo").value.toUpperCase();
   for (const f of FILAS) for (let c = 1; c <= COLS; c++) {
-    const id = f + c, el = $("s-" + id), rs = estadoAssentos[id] || [], lk = estadoLocks[id];
-    el.className = "assento";
-    el.innerHTML = id;
-    if (rs.length === 1) el.classList.add("srv-" + rs[0].servidor.slice(-1));
-    if (rs.length > 1) { el.classList.add("dup"); el.innerHTML += `<span class="selo">×${rs.length}</span>`; }
-    if (lk) { el.classList.add("travado"); if (lk.fila.length) el.innerHTML += `<span class="selo fila">${lk.fila.length}</span>`; }
-    if (id === alvo) el.classList.add("sel");
-    el.title = rs.length ? rs.map(r => `${r.cliente} (${r.servidor}, token ${r.token ?? "—"})`).join("\n") : "livre";
+    const id = f + c, el = $("s-" + id), rs = est.assentos[id] || [], lk = est.locks[id];
+    el.className = "assento" + (rs.length === 1 ? " reservado" : "") + (rs.length > 1 ? " dup" : "")
+                 + (lk ? " travado" : "") + (id === est.alvo ? " sel" : "");
+    let html = id;
+    if (rs.length === 1) html += `<span class="srv">${esc(rs[0].servidor.slice(-1))}</span>`;
+    if (rs.length > 1) html += `<span class="selo num">×${rs.length}</span>`;
+    if (lk && lk.fila.length) html += `<span class="selo fila num">${lk.fila.length}</span>`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.setAttribute("aria-label", `${id}: ${rs.length === 0 ? "livre" : rs.length === 1 ? "reservado" : rs.length + " reservas"}${lk ? ", lock em uso" : ""}`);
+    el.setAttribute("aria-pressed", id === est.alvo);
   }
+  desenharDetalhe();
 }
+
+function desenharDetalhe() {
+  const id = est.alvo, rs = est.assentos[id] || [], lk = est.locks[id];
+  $("d-id").textContent = id;
+  $("alvo-txt").textContent = id;
+  $("reservar-txt").textContent = `Reservar ${id}`;
+  let chip = rs.length === 0 ? `<span class="chip livre">Livre</span>`
+           : rs.length === 1 ? `<span class="chip reservado">Reservado</span>`
+           : `<span class="chip dup">${icone("alert")}${rs.length} reservas para o mesmo assento</span>`;
+  if (lk) chip += ` <span class="chip lock">${icone("lock")}Lock em uso</span>`;
+  let texto = rs.length === 1 ? `<br>Para <b>${esc(rs[0].cliente)}</b> via ${esc(rs[0].servidor)}${rs[0].token ? `, token <span class="num">#${rs[0].token}</span>` : ""}.` : "";
+  if (lk) texto += `<br>Com <b>${esc(lk.dono)}</b>, ${seg(lk.expira_em_s)} restantes${lk.fila.length ? `, ${lk.fila.length} na fila` : ""}.`;
+  $("d-estado").innerHTML = chip + texto;
+  $("d-reservas").innerHTML = rs.length > 1
+    ? rs.map(r => `<li><span>${esc(r.cliente)}</span><span>${esc(r.servidor)}</span></li>`).join("") : "";
+  document.querySelectorAll("#srv button").forEach(b => {
+    b.setAttribute("aria-pressed", +b.dataset.s === est.srv);
+    b.disabled = !est.online[+b.dataset.s] && est.primeiraLeitura;
+  });
+}
+
+// ------------------------------------------------------------------ coordenador
+const FRASES = {
+  CONCEDE:   e => `<b>${esc(e.dono)}</b> recebeu o lock de ${esc(e.recurso)}${e.token ? ` <code>#${e.token}</code>` : ""}`,
+  ENFILEIRA: e => `${esc(e.dono)} entrou na fila de ${esc(e.recurso)}${e.posicao ? ` (posição ${e.posicao})` : ""}`,
+  LIBERA:    e => `${esc(e.dono)} terminou e liberou ${esc(e.recurso)}`,
+  EXPIRA:    e => `Lease de ${esc(e.dono)} expirou em ${esc(e.recurso)}. O lock passou para o próximo da fila`,
+  DESISTE:   e => `${esc(e.dono)} cansou de esperar por ${esc(e.recurso)}`,
+  IGNORA:    e => `Liberação de ${esc(e.dono)} em ${esc(e.recurso)} ignorada: não é mais o dono`,
+};
 
 function desenharCoordenador(e) {
-  leasePadrao = e.lease_padrao;
-  $("locks").innerHTML = e.locks.length ? e.locks.map(l => `
-    <div class="lock-item">
-      <div class="topo"><span>🔒 ${esc(l.recurso)}</span><span>token #${l.token}</span></div>
-      <div>dono: <b>${esc(l.dono)}</b></div>
-      <div class="barra"><div style="width:${Math.min(100, l.expira_em_s / leasePadrao * 100)}%"></div></div>
-      <div class="fila-lista">lease: ${l.expira_em_s.toFixed(1)}s · fila (${l.fila.length}): ${esc(l.fila.join(", ")) || "vazia"}</div>
-    </div>`).join("") : `<div class="vazio">Nenhum lock concedido.</div>`;
-  $("log").innerHTML = e.eventos.slice().reverse().map(ev => {
+  est.lease = e.lease_padrao;
+  $("locks").innerHTML = e.locks.length ? e.locks.map(l => {
+    const pct = Math.min(100, l.expira_em_s / est.lease * 100);
+    return `<div class="lock-item">
+      <div class="topo"><b>${icone("lock")}${esc(l.recurso)}</b><span class="num">token #${l.token}</span></div>
+      <div class="dono">Com <b>${esc(l.dono)}</b></div>
+      <div class="barra ${pct < 25 ? "fim" : ""}" role="progressbar" aria-label="Lease restante" aria-valuemin="0" aria-valuemax="${est.lease}" aria-valuenow="${l.expira_em_s}"><div style="width:${pct}%"></div></div>
+      <div class="rodape num">Lease: ${seg(l.expira_em_s)} · ${l.fila.length ? `${l.fila.length} esperando na fila` : "fila vazia"}</div>
+    </div>`; }).join("")
+    : `<p class="vazio">Nenhum assento travado agora. Um lock aparece aqui enquanto um servidor está lendo e gravando o assento.</p>`;
+
+  $("log").innerHTML = e.eventos.length ? e.eventos.slice().reverse().map(ev => {
     const h = new Date(ev.t * 1000).toLocaleTimeString("pt-BR", { hour12: false });
-    const tok = ev.token ? ` #${ev.token}` : "";
-    return `<div class="ev-${ev.tipo}">${h} ${esc(ev.tipo)} ${esc(ev.recurso)} ${esc(ev.dono)}${tok}</div>`;
-  }).join("") || `<div class="vazio">Sem eventos.</div>`;
+    const frase = (FRASES[ev.tipo] || (x => `${esc(x.tipo)} ${esc(x.recurso)} ${esc(x.dono)}`))(ev);
+    return `<li class="${esc(ev.tipo)}"><time>${h}</time><span><span class="t"></span>${frase}</span></li>`;
+  }).join("") : `<li><span></span><span class="vazio">Sem eventos ainda. Rode o passo 2 para ver a fila se formar.</span></li>`;
 }
 
-// ---------- polling
-const online = { srv: false, coord: false };
-async function atualizarAssentos() {
+// ------------------------------------------------------------------ leitura periódica
+async function lerAssentos() {
   try {
-    const d = await (await fetch(SERVIDORES[0] + "/assentos")).json();
-    estadoAssentos = Object.fromEntries(d.assentos.map(a => [a.id, a.reservas]));
-    lockAtivo = d.lock_ativo; online.srv = true;
-    $("modo").classList.toggle("on", lockAtivo);
-    $("modo-txt").textContent = lockAtivo ? "COM lock" : "SEM lock";
-  } catch { online.srv = false; }
-  desenhar(); status();
+    const d = await (await fetch(servidorVivo() + "/assentos", { signal: AbortSignal.timeout(2000) })).json();
+    est.assentos = Object.fromEntries(d.assentos.map(a => [a.id, a.reservas]));
+    est.lockAtivo = d.lock_ativo;
+    document.querySelectorAll(".modo button").forEach(b =>
+      b.setAttribute("aria-pressed", String(b.dataset.lock === String(est.lockAtivo))));
+  } catch {}
+  desenhar();
 }
-async function atualizarCoordenador() {
+async function lerCoordenador() {
   try {
-    const e = await (await fetch(COORD + "/estado")).json();
-    estadoLocks = Object.fromEntries(e.locks.map(l => [l.recurso, l]));
-    online.coord = true; desenharCoordenador(e);
-  } catch { online.coord = false; estadoLocks = {}; }
-  status();
+    const e = await (await fetch(COORD + "/estado", { signal: AbortSignal.timeout(1500) })).json();
+    est.locks = Object.fromEntries(e.locks.map(l => [l.recurso, l]));
+    est.coord = true; desenharCoordenador(e);
+  } catch { est.coord = false; est.locks = {}; }
 }
-function status() {
-  $("status").innerHTML = `servidores<span class="pt ${online.srv ? "on" : ""}"></span>` +
-                          `coordenador<span class="pt ${online.coord ? "on" : ""}"></span>`;
+async function lerSaude() {
+  const vivo = url => fetch(url + "/saude", { signal: AbortSignal.timeout(1200) }).then(r => r.ok).catch(() => false);
+  const [a, b, c, k] = await Promise.all([...SERVIDORES.map(vivo), vivo(COORD)]);
+  est.online = [a, b, c]; est.coord = k; est.primeiraLeitura = true;
+  document.querySelectorAll(".no").forEach(n => {
+    const on = n.dataset.no === "coord" ? k : est.online[+n.dataset.no];
+    n.classList.toggle("on", on); n.classList.toggle("off", !on);
+    n.title = on ? "no ar" : "fora do ar";
+  });
+  $("aviso").classList.toggle("on", !a && !b && !c);
+  if (!est.online[est.srv]) { const i = est.online.findIndex(Boolean); if (i >= 0) est.srv = i; }
+  desenharDetalhe();
 }
-setInterval(atualizarAssentos, 500);
-setInterval(atualizarCoordenador, 250);
-atualizarAssentos(); atualizarCoordenador();
+setInterval(lerAssentos, 500);
+setInterval(lerCoordenador, 250);
+setInterval(lerSaude, 1500);
+lerSaude().then(() => { lerAssentos(); lerCoordenador(); });
 
-// ---------- ações
-async function reservar(id) {
-  const url = SERVIDORES[$("srv").value];
-  toast(`Pedindo ${id}…`);
-  try {
-    const r = await fetch(url + "/reservar", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ assento: id, cliente: $("nome").value || "anônimo" }) });
-    const d = await r.json();
-    toast(r.ok ? `✅ ${id} reservado via ${d.servidor}${d.token ? " (token #" + d.token + ")" : ""}` : `❌ ${d.detail}`);
-  } catch { toast("Servidor fora do ar"); }
-  atualizarAssentos();
+// ------------------------------------------------------------------ ações
+async function mudarModo(ativo) {
+  await post(servidorVivo() + "/admin/modo", { lock_ativo: ativo });
+  await lerAssentos();
 }
+async function resetar() { await post(servidorVivo() + "/admin/resetar"); await lerAssentos(); }
 
-$("modo").onclick = async () => {
-  await fetch(SERVIDORES[0] + "/admin/modo", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ lock_ativo: !lockAtivo }) });
-  atualizarAssentos();
-};
-$("n").oninput = () => $("n-txt").textContent = $("n").value;
-$("alvo").oninput = desenhar;
-$("resetar").onclick = async () => { await fetch(SERVIDORES[0] + "/admin/resetar", { method: "POST" }); toast("Reservas apagadas"); atualizarAssentos(); };
-
-$("cair").onclick = async () => {
-  const alvo = $("alvo").value.toUpperCase();
-  fetch(COORD + "/simular/servidor-caido", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ recurso: alvo }) });
-  toast(`💀 servidor-fantasma pegou o lock de ${alvo} e caiu`);
-};
-
-$("atacar").onclick = async () => {
-  const alvo = $("alvo").value.toUpperCase(), n = +$("n").value, modo = lockAtivo;
-  const btn = $("atacar"); btn.disabled = true; btn.textContent = "Disparando…";
+async function disparar(alvo, n) {
+  const vivos = SERVIDORES.filter((_, i) => est.online[i]);
+  const lista = vivos.length ? vivos : SERVIDORES;
   const t0 = performance.now();
-  const resp = await Promise.all(Array.from({ length: n }, (_, i) =>
-    fetch(SERVIDORES[i % 3] + "/reservar", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ assento: alvo, cliente: `cliente-${String(i).padStart(2, "0")}` }) })
+  const codigos = await Promise.all(Array.from({ length: n }, (_, i) =>
+    post(lista[i % lista.length] + "/reservar", { assento: alvo, cliente: `cliente-${String(i).padStart(2, "0")}` })
       .then(r => r.status).catch(() => 0)));
   const dt = (performance.now() - t0) / 1000;
-  await atualizarAssentos();
-  const noBanco = (estadoAssentos[alvo] || []).length;
-  const ok = noBanco <= 1;
-  ataques++;
-  const linha = `<tr><td>${ataques}</td><td>${modo ? "COM lock" : "SEM lock"}</td><td>${esc(alvo)}</td><td>${n}</td>
-    <td>${resp.filter(s => s === 200).length}</td><td>${resp.filter(s => s === 409).length}</td><td>${dt.toFixed(2)}s</td>
-    <td><span class="tag ${ok ? "ok" : "ruim"}">${ok ? "1 reserva ✔" : noBanco + " DUPLICADAS"}</span></td></tr>`;
-  const tb = $("resultados"); if (ataques === 1) tb.innerHTML = ""; tb.insertAdjacentHTML("afterbegin", linha);
-  btn.disabled = false; btn.textContent = "⚡ Disparar todos ao mesmo tempo";
-  toast(ok ? "Exclusão mútua garantida: só 1 reserva" : `Condição de corrida: ${noBanco} reservas para ${alvo}!`);
+  await lerAssentos();
+  return { aceitas: codigos.filter(s => s === 200).length, recusadas: codigos.filter(s => s === 409).length,
+           erros: codigos.filter(s => s !== 200 && s !== 409).length,
+           noBanco: (est.assentos[alvo] || []).length, dt };
+}
+
+function registrar(nome, alvo, n, r, bom, texto) {
+  const tb = $("hist");
+  if (est.historico === 0) tb.innerHTML = "";
+  est.historico++;
+  tb.insertAdjacentHTML("afterbegin", `<tr><td class="num">${est.historico}</td><td>${nome}</td><td>${esc(alvo)}</td>
+    <td class="r">${n}</td><td class="r">${r.aceitas}</td><td class="r">${r.recusadas}</td><td class="r">${r.noBanco}</td>
+    <td class="r">${seg(r.dt)}</td><td><span class="chip ${bom ? "reservado" : "dup"}">${texto}</span></td></tr>`);
+}
+
+function mostrar(passo, tipo, ic, html) {
+  const r = $(passo).querySelector(".resultado");
+  r.className = `resultado on ${tipo}`;
+  r.innerHTML = icone(ic) + `<span>${html}</span>`;
+}
+
+const EXPERIMENTOS = {
+  async 1() {
+    const alvo = est.alvo, n = +$("n").value;
+    await mudarModo(false); await resetar();
+    const r = await disparar(alvo, n);
+    const ruim = r.noBanco > 1;
+    mostrar("p1", ruim ? "ruim" : "bom", ruim ? "alert" : "check", ruim
+      ? `${r.noBanco} reservas gravadas para ${esc(alvo)}. Vários servidores viram o assento livre ao mesmo tempo.`
+      : `Só ${r.noBanco} reserva desta vez. A corrida depende do tempo; tente de novo ou aumente os clientes.`);
+    registrar("1 · sem coordenador", alvo, n, r, !ruim, ruim ? `${r.noBanco} duplicadas` : "1 reserva");
+  },
+  async 2() {
+    const alvo = est.alvo, n = +$("n").value;
+    await mudarModo(true); await resetar();
+    const r = await disparar(alvo, n);
+    const bom = r.noBanco === 1;
+    mostrar("p2", bom ? "bom" : "ruim", bom ? "check" : "alert", bom
+      ? `1 reserva, ${r.recusadas} recusadas com “já reservado”. Exclusão mútua garantida em ${seg(r.dt)}.`
+      : `${r.noBanco} reservas no banco e ${r.erros} erros. Veja os eventos do coordenador.`);
+    registrar("2 · com coordenador", alvo, n, r, bom, bom ? "1 reserva" : `${r.noBanco} no banco`);
+  },
+  async 3() {
+    const alvo = est.alvo;
+    await mudarModo(true); await resetar();
+    await post(COORD + "/simular/servidor-caido", { recurso: alvo });
+    mostrar("p3", "info", "clock", `O servidor fantasma pegou o lock de ${esc(alvo)} e caiu. A Ana está na fila esperando o lease de ${seg(est.lease)} acabar…`);
+    const t0 = performance.now();
+    const resp = await post(SERVIDORES[1] + "/reservar", { assento: alvo, cliente: "Ana" }).catch(() => null);
+    const dt = (performance.now() - t0) / 1000;
+    await lerAssentos();
+    const ok = resp && resp.ok;
+    mostrar("p3", ok ? "bom" : "ruim", ok ? "check" : "alert", ok
+      ? `A Ana reservou ${esc(alvo)} depois de ${seg(dt)}. Sem o lease, o assento ficaria travado para sempre.`
+      : `A reserva da Ana falhou (${resp ? resp.status : "servidor-b fora do ar"}). Confira se o servidor-b está no ar.`);
+    registrar("3 · queda com lock", alvo, 1, { aceitas: ok ? 1 : 0, recusadas: 0, noBanco: (est.assentos[alvo] || []).length, dt },
+              ok, ok ? "lease liberou" : "falhou");
+  },
+};
+
+document.querySelectorAll("[data-exp]").forEach(btn => btn.onclick = async () => {
+  if (est.ocupado) return;
+  est.ocupado = true;
+  const botoes = document.querySelectorAll("[data-exp], #resetar, .modo button");
+  botoes.forEach(b => b.disabled = true);
+  btn.disabled = false; btn.setAttribute("aria-busy", "true");
+  try { await EXPERIMENTOS[btn.dataset.exp](); btn.closest(".passo").classList.add("feito"); }
+  catch { mostrar("p" + btn.dataset.exp, "ruim", "alert", "Não consegui falar com os servidores. Confira se o Docker Compose está rodando."); }
+  btn.removeAttribute("aria-busy");
+  botoes.forEach(b => b.disabled = false);
+  est.ocupado = false;
+});
+
+document.querySelectorAll(".modo button").forEach(b => b.onclick = () => mudarModo(b.dataset.lock === "true"));
+document.querySelectorAll("#srv button").forEach(b => b.onclick = () => { est.srv = +b.dataset.s; desenharDetalhe(); });
+$("n").oninput = () => $("n-txt").textContent = $("n").value;
+$("resetar").onclick = async () => {
+  await resetar();
+  document.querySelectorAll(".resultado").forEach(r => r.className = "resultado");
+  document.querySelectorAll(".passo").forEach(p => p.classList.remove("feito"));
+};
+
+$("reservar").onclick = async () => {
+  const id = est.alvo, btn = $("reservar"), msg = $("d-msg");
+  btn.setAttribute("aria-busy", "true"); btn.disabled = true;
+  msg.className = "msg"; msg.textContent = `Enviando para ${NOMES[est.srv]}…`;
+  try {
+    const r = await post(SERVIDORES[est.srv] + "/reservar", { assento: id, cliente: $("nome").value.trim() || "anônimo" });
+    const d = await r.json();
+    msg.className = "msg " + (r.ok ? "bom" : "ruim");
+    msg.textContent = r.ok ? `${id} reservado via ${d.servidor}${d.token ? `, token #${d.token}` : ""}.` : d.detail;
+  } catch { msg.className = "msg ruim"; msg.textContent = `${NOMES[est.srv]} não respondeu. Escolha outro servidor.`; }
+  btn.removeAttribute("aria-busy"); btn.disabled = false;
+  lerAssentos();
 };
 </script>
 </body>
