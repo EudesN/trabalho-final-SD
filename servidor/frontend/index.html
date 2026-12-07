@@ -181,6 +181,8 @@ const FILAS = "ABCDE", COLS = 8;
 let estadoAssentos = {}, estadoLocks = {}, lockAtivo = true, ataques = 0, leasePadrao = 5;
 
 const $ = id => document.getElementById(id);
+// Escapa texto vindo de usuários (nomes de clientes) antes de usar em innerHTML.
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
 
@@ -216,15 +218,15 @@ function desenharCoordenador(e) {
   leasePadrao = e.lease_padrao;
   $("locks").innerHTML = e.locks.length ? e.locks.map(l => `
     <div class="lock-item">
-      <div class="topo"><span>🔒 ${l.recurso}</span><span>token #${l.token}</span></div>
-      <div>dono: <b>${l.dono}</b></div>
+      <div class="topo"><span>🔒 ${esc(l.recurso)}</span><span>token #${l.token}</span></div>
+      <div>dono: <b>${esc(l.dono)}</b></div>
       <div class="barra"><div style="width:${Math.min(100, l.expira_em_s / leasePadrao * 100)}%"></div></div>
-      <div class="fila-lista">lease: ${l.expira_em_s.toFixed(1)}s · fila (${l.fila.length}): ${l.fila.join(", ") || "vazia"}</div>
+      <div class="fila-lista">lease: ${l.expira_em_s.toFixed(1)}s · fila (${l.fila.length}): ${esc(l.fila.join(", ")) || "vazia"}</div>
     </div>`).join("") : `<div class="vazio">Nenhum lock concedido.</div>`;
   $("log").innerHTML = e.eventos.slice().reverse().map(ev => {
     const h = new Date(ev.t * 1000).toLocaleTimeString("pt-BR", { hour12: false });
     const tok = ev.token ? ` #${ev.token}` : "";
-    return `<div class="ev-${ev.tipo}">${h} ${ev.tipo.padEnd(9, " ")} ${ev.recurso} ${ev.dono}${tok}</div>`;
+    return `<div class="ev-${ev.tipo}">${h} ${esc(ev.tipo)} ${esc(ev.recurso)} ${esc(ev.dono)}${tok}</div>`;
   }).join("") || `<div class="vazio">Sem eventos.</div>`;
 }
 
@@ -298,7 +300,7 @@ $("atacar").onclick = async () => {
   const noBanco = (estadoAssentos[alvo] || []).length;
   const ok = noBanco <= 1;
   ataques++;
-  const linha = `<tr><td>${ataques}</td><td>${modo ? "COM lock" : "SEM lock"}</td><td>${alvo}</td><td>${n}</td>
+  const linha = `<tr><td>${ataques}</td><td>${modo ? "COM lock" : "SEM lock"}</td><td>${esc(alvo)}</td><td>${n}</td>
     <td>${resp.filter(s => s === 200).length}</td><td>${resp.filter(s => s === 409).length}</td><td>${dt.toFixed(2)}s</td>
     <td><span class="tag ${ok ? "ok" : "ruim"}">${ok ? "1 reserva ✔" : noBanco + " DUPLICADAS"}</span></td></tr>`;
   const tb = $("resultados"); if (ataques === 1) tb.innerHTML = ""; tb.insertAdjacentHTML("afterbegin", linha);

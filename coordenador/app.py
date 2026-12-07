@@ -23,6 +23,7 @@ import logging
 import os
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
 from fastapi import FastAPI, HTTPException
@@ -153,14 +154,18 @@ class GerenciadorDeLocks:
 
 
 gerenciador = GerenciadorDeLocks()
-app = FastAPI(title="Coordenador de Lock")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
-@app.on_event("startup")
-async def _iniciar() -> None:
-    asyncio.create_task(gerenciador.expirar_leases())
+@asynccontextmanager
+async def ciclo_de_vida(_app: FastAPI):
+    tarefa = asyncio.create_task(gerenciador.expirar_leases())
     log.info("Coordenador no ar. lease=%.1fs espera_maxima=%.1fs", LEASE_PADRAO, ESPERA_MAXIMA)
+    yield
+    tarefa.cancel()
+
+
+app = FastAPI(title="Coordenador de Lock", lifespan=ciclo_de_vida)
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 
 class PedidoLock(BaseModel):

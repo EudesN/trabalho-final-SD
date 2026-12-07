@@ -55,7 +55,11 @@ async def lock_ativo(conn) -> bool:
 
 # ----------------------------------------------------------- cliente do lock
 async def pedir_lock(assento: str, dono: str) -> int:
-    r = await http.post(f"{COORDENADOR}/lock/adquirir", json={"recurso": assento, "dono": dono})
+    try:
+        r = await http.post(f"{COORDENADOR}/lock/adquirir", json={"recurso": assento, "dono": dono})
+    except httpx.HTTPError as e:
+        log.error("coordenador inacessível: %s", e)
+        raise HTTPException(503, "Coordenador de lock indisponível")
     if r.status_code == 408:
         raise HTTPException(503, "Coordenador demorou demais para conceder o lock")
     r.raise_for_status()
@@ -81,16 +85,21 @@ class PedidoReserva(BaseModel):
 
 @app.post("/reservar")
 async def reservar(p: PedidoReserva):
+    p.assento = p.assento.strip().upper()
     async with await conectar() as conn:
         usar_lock = await lock_ativo(conn)
-        dono = f"{NOME}/{p.cliente}"
-        token = None
+    dono = f"{NOME}/{p.cliente}"
+    token = None
 
-        if usar_lock:
-            token = await pedir_lock(p.assento, dono)
-            log.info("lock OK   %s token=%s cliente=%s", p.assento, token, p.cliente)
+    # O lock é pedido SEM conexão aberta com o banco: um pedido pode esperar
+    # vários segundos na fila, e segurar uma conexão nesse tempo esgotaria o
+    # limite de conexões do PostgreSQL com muitos clientes simultâneos.
+    if usar_lock:
+        token = await pedir_lock(p.assento, dono)
+        log.info("lock OK   %s token=%s cliente=%s", p.assento, token, p.cliente)
 
-        try:
+    try:
+        async with await conectar() as conn:
             # ---------------- início da SEÇÃO CRÍTICA ----------------
             cur = await conn.execute("SELECT 1 FROM assentos WHERE id = %s", (p.assento,))
             if await cur.fetchone() is None:
@@ -110,9 +119,9 @@ async def reservar(p: PedidoReserva):
             )
             log.info("RESERVADO %s para %s", p.assento, p.cliente)
             # ----------------- fim da SEÇÃO CRÍTICA ------------------
-        finally:
-            if usar_lock:
-                await liberar_lock(p.assento, dono, token)
+    finally:
+        if usar_lock:
+            await liberar_lock(p.assento, dono, token)
 
     return {"sucesso": True, "assento": p.assento, "cliente": p.cliente,
             "servidor": NOME, "token": token, "lock": usar_lock}

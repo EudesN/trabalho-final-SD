@@ -56,7 +56,7 @@ Para resetar o banco do zero: `docker compose down -v && docker compose up --bui
 3. Apagar reservas, ligar a chave (**COM lock**) → disparar de novo → exatamente 1 reserva; o painel do coordenador mostra a fila.
 4. **Servidor cai segurando o lock** → clicar no assento alvo → ver o lease zerar, o evento `EXPIRA` e a reserva acontecer.
 5. Mostrar `docker compose logs coordenador` e rodar `testes/teste_concorrencia.py` para a tabela do relatório.
-6. Extra: `docker stop sdfinal-servidor-b-1` e mostrar que os outros servidores continuam atendendo.
+6. Extra: `docker compose stop servidor-b` e mostrar que os outros servidores continuam atendendo.
 
 ## Parâmetros (docker-compose.yml)
 

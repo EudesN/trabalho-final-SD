@@ -11,7 +11,7 @@ services:
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cinema"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U cinema -d cinema"]
       interval: 2s
       retries: 15
     ports:

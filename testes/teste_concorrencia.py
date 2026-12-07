@@ -56,6 +56,7 @@ async def main() -> None:
     ap.add_argument("--modo", choices=["sem", "com", "ambos"], default="ambos")
     a = ap.parse_args()
 
+    a.assento = a.assento.strip().upper()
     modos = {"sem": [False], "com": [True], "ambos": [False, True]}[a.modo]
     print(f"\n{a.clientes} clientes tentando reservar {a.assento} ao mesmo tempo "
           f"(distribuídos em {len(SERVIDORES)} servidores)\n")
