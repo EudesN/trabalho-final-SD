@@ -48,6 +48,17 @@ python testes/teste_falha.py
 
 Para zerar o banco: `docker compose down && docker compose up --build`
 
+## Roteiro do vídeo
+
+1. `docker compose up --build` e abrir o frontend.
+2. Em **Experimentos**, passo 1: **Disparar sem coordenador** → o assento alvo fica vermelho com várias reservas.
+3. Passo 2: **Disparar com coordenador** → exatamente 1 reserva; o painel do coordenador mostra a fila.
+4. Passo 3: **Simular a queda** → ver o lease zerar, o evento de expiração e a reserva da Ana acontecer.
+5. Rodar `testes/teste_concorrencia.py` para a tabela do relatório.
+6. `docker compose stop servidor-b` e mostrar que os outros servidores continuam atendendo.
+
+Para trocar o assento alvo, clique nele no mapa. O painel ao lado do mapa faz reservas manuais, escolhendo o servidor.
+
 ## Configuração (docker-compose.yml)
 
 - `LEASE_SEGUNDOS` (5) - tempo máximo que um servidor pode ficar com o lock
