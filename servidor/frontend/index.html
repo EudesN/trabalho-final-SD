@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CineLock — Exclusão Mútua Distribuída</title>
+<title>CineLock</title>
 <style>
   :root {
     --bg: #12100e; --painel: #1c1916; --borda: #2e2a25; --texto: #ece6dc; --fraco: #8f877b;
@@ -22,7 +22,6 @@
   .painel { background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 18px; }
   .coluna { display: flex; flex-direction: column; gap: 20px; }
 
-  /* modo */
   .modo { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; }
   .chave { width: 52px; height: 28px; border-radius: 14px; background: var(--perigo); position: relative; transition: .2s; }
   .chave::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px;
@@ -31,7 +30,6 @@
   .modo.on .chave::after { left: 27px; }
   .modo b { font-size: 15px; min-width: 90px; }
 
-  /* sala */
   .tela { height: 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0; margin: 4px 60px 6px;
           background: linear-gradient(#d8cfc2, #6b645a); box-shadow: 0 6px 30px rgba(236,230,220,.25); }
   .tela-rotulo { text-align: center; color: var(--fraco); font-size: 11px; letter-spacing: 4px; margin-bottom: 26px; }
@@ -55,7 +53,6 @@
   .legenda { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin-top: 24px; color: var(--fraco); font-size: 12px; }
   .legenda i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 
-  /* controles */
   .controles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
   label { display: block; color: var(--fraco); font-size: 12px; margin-bottom: 4px; }
   input, select { width: 100%; background: var(--bg); color: var(--texto); border: 1px solid var(--borda);
@@ -68,7 +65,6 @@
   button.sec { background: transparent; color: var(--texto); border: 1px solid var(--borda); margin-top: 8px; }
   .dica { color: var(--fraco); font-size: 12px; margin: 6px 0 0; }
 
-  /* resultados */
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
   th { color: var(--fraco); font-weight: 500; }
@@ -76,7 +72,6 @@
   .tag.ok { background: rgba(92,194,138,.2); color: var(--ok); }
   .tag.ruim { background: rgba(255,77,77,.2); color: var(--perigo); }
 
-  /* coordenador */
   .lock-item { border: 1px solid var(--lock); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
   .lock-item .topo { display: flex; justify-content: space-between; font-weight: 600; }
   .barra { height: 4px; background: var(--borda); border-radius: 2px; margin: 8px 0; overflow: hidden; }
@@ -97,7 +92,7 @@
 </head>
 <body>
 <header>
-  <h1>🎬 CineLock <small>Exclusão mútua distribuída — reserva de assentos</small></h1>
+  <h1>CineLock <small>reserva de assentos com exclusão mútua</small></h1>
   <div style="display:flex; align-items:center; gap:24px">
     <div class="status" id="status"></div>
     <div class="modo" id="modo" title="Liga/desliga o coordenador de lock">
@@ -141,11 +136,11 @@
         <input id="alvo" value="C7">
         <label>Clientes simultâneos: <b id="n-txt">20</b></label>
         <input id="n" type="range" min="2" max="60" value="20">
-        <button class="perigo" id="atacar">⚡ Disparar todos ao mesmo tempo</button>
+        <button class="perigo" id="atacar">Disparar todos ao mesmo tempo</button>
       </div>
       <div>
         <h2>Falhas e estado</h2>
-        <button class="lock" id="cair">💀 Servidor cai segurando o lock do alvo</button>
+        <button class="lock" id="cair">Simular servidor caindo com o lock</button>
         <p class="dica">Um "servidor fantasma" pega o lock e nunca libera. Depois tente reservar o alvo e veja o lease expirar.</p>
         <button class="sec" id="resetar">Apagar todas as reservas</button>
       </div>
@@ -162,11 +157,11 @@
 
   <div class="coluna">
     <section class="painel">
-      <h2>Coordenador — locks em uso</h2>
+      <h2>Locks em uso</h2>
       <div id="locks"><div class="vazio">Nenhum lock concedido.</div></div>
     </section>
     <section class="painel">
-      <h2>Coordenador — eventos</h2>
+      <h2>Eventos do coordenador</h2>
       <div class="log" id="log"></div>
     </section>
   </div>
@@ -181,12 +176,11 @@ const FILAS = "ABCDE", COLS = 8;
 let estadoAssentos = {}, estadoLocks = {}, lockAtivo = true, ataques = 0, leasePadrao = 5;
 
 const $ = id => document.getElementById(id);
-// Escapa texto vindo de usuários (nomes de clientes) antes de usar em innerHTML.
+// escapa nome de cliente antes de jogar no innerHTML
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show");
   clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2600); }
 
-// ---------- montar a sala
 const sala = $("sala");
 for (const f of FILAS) {
   sala.insertAdjacentHTML("beforeend", `<div class="fila-rotulo">${f}</div>`);
@@ -199,7 +193,6 @@ for (const f of FILAS) {
 }
 function selecionarAlvo(id) { $("alvo").value = id; desenhar(); }
 
-// ---------- desenhar
 function desenhar() {
   const alvo = $("alvo").value.toUpperCase();
   for (const f of FILAS) for (let c = 1; c <= COLS; c++) {
@@ -218,7 +211,7 @@ function desenharCoordenador(e) {
   leasePadrao = e.lease_padrao;
   $("locks").innerHTML = e.locks.length ? e.locks.map(l => `
     <div class="lock-item">
-      <div class="topo"><span>🔒 ${esc(l.recurso)}</span><span>token #${l.token}</span></div>
+      <div class="topo"><span>${esc(l.recurso)}</span><span>token #${l.token}</span></div>
       <div>dono: <b>${esc(l.dono)}</b></div>
       <div class="barra"><div style="width:${Math.min(100, l.expira_em_s / leasePadrao * 100)}%"></div></div>
       <div class="fila-lista">lease: ${l.expira_em_s.toFixed(1)}s · fila (${l.fila.length}): ${esc(l.fila.join(", ")) || "vazia"}</div>
@@ -230,7 +223,7 @@ function desenharCoordenador(e) {
   }).join("") || `<div class="vazio">Sem eventos.</div>`;
 }
 
-// ---------- polling
+// atualiza a tela de tempos em tempos
 const online = { srv: false, coord: false };
 async function atualizarAssentos() {
   try {
@@ -258,7 +251,6 @@ setInterval(atualizarAssentos, 500);
 setInterval(atualizarCoordenador, 250);
 atualizarAssentos(); atualizarCoordenador();
 
-// ---------- ações
 async function reservar(id) {
   const url = SERVIDORES[$("srv").value];
   toast(`Pedindo ${id}…`);
@@ -266,7 +258,7 @@ async function reservar(id) {
     const r = await fetch(url + "/reservar", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ assento: id, cliente: $("nome").value || "anônimo" }) });
     const d = await r.json();
-    toast(r.ok ? `✅ ${id} reservado via ${d.servidor}${d.token ? " (token #" + d.token + ")" : ""}` : `❌ ${d.detail}`);
+    toast(r.ok ? `${id} reservado via ${d.servidor}${d.token ? " (token #" + d.token + ")" : ""}` : `Erro: ${d.detail}`);
   } catch { toast("Servidor fora do ar"); }
   atualizarAssentos();
 }
@@ -284,7 +276,7 @@ $("cair").onclick = async () => {
   const alvo = $("alvo").value.toUpperCase();
   fetch(COORD + "/simular/servidor-caido", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ recurso: alvo }) });
-  toast(`💀 servidor-fantasma pegou o lock de ${alvo} e caiu`);
+  toast(`servidor-fantasma pegou o lock de ${alvo} e caiu`);
 };
 
 $("atacar").onclick = async () => {
@@ -302,9 +294,9 @@ $("atacar").onclick = async () => {
   ataques++;
   const linha = `<tr><td>${ataques}</td><td>${modo ? "COM lock" : "SEM lock"}</td><td>${esc(alvo)}</td><td>${n}</td>
     <td>${resp.filter(s => s === 200).length}</td><td>${resp.filter(s => s === 409).length}</td><td>${dt.toFixed(2)}s</td>
-    <td><span class="tag ${ok ? "ok" : "ruim"}">${ok ? "1 reserva ✔" : noBanco + " DUPLICADAS"}</span></td></tr>`;
+    <td><span class="tag ${ok ? "ok" : "ruim"}">${ok ? "1 reserva" : noBanco + " duplicadas"}</span></td></tr>`;
   const tb = $("resultados"); if (ataques === 1) tb.innerHTML = ""; tb.insertAdjacentHTML("afterbegin", linha);
-  btn.disabled = false; btn.textContent = "⚡ Disparar todos ao mesmo tempo";
+  btn.disabled = false; btn.textContent = "Disparar todos ao mesmo tempo";
   toast(ok ? "Exclusão mútua garantida: só 1 reserva" : `Condição de corrida: ${noBanco} reservas para ${alvo}!`);
 };
 </script>

@@ -1,90 +1,75 @@
-# CineLock — Reserva de assentos com Exclusão Mútua Distribuída
+# CineLock
 
-Trabalho final de Sistemas Distribuídos (UFPI). Vários servidores de reserva
-atendem clientes ao mesmo tempo e gravam no mesmo banco. Um **coordenador de
-lock** garante que só um servidor por vez execute a seção crítica
-("ler assento → gravar reserva") para cada assento.
+Trabalho final de Sistemas Distribuídos (UFPI) - sistema de reserva de assentos de cinema
+com exclusão mútua distribuída.
 
-## Arquitetura
+Três servidores de reserva atendem os clientes e gravam no mesmo banco. Antes de reservar um
+assento, o servidor pede o lock daquele assento para um coordenador (algoritmo centralizado).
+O coordenador tem fila FIFO por assento, lease (o lock expira se o servidor cair) e token
+crescente em cada concessão.
 
 ```
-   [Navegador / CLI / testes]
-        │        │        │
-        ▼        ▼        ▼
-  [servidor-a] [servidor-b] [servidor-c]   ← réplicas FastAPI (:8001 :8002 :8003)
-        │  ╲       │       ╱  │
-        │   └─ pedir/liberar lock ─┘
-        │          ▼               │
-        │   [coordenador :8000]    │       ← algoritmo centralizado + fila FIFO + lease
-        ▼                          ▼
-             [PostgreSQL :5432]            ← estado dos assentos
+ navegador / cliente / testes
+        |      |      |
+  servidor-a  servidor-b  servidor-c    (portas 8001, 8002, 8003)
+        \      |      /
+         coordenador                     (porta 8000)
+        /             \
+          PostgreSQL                     (porta 5432)
 ```
 
-| Pasta | O que é |
-|---|---|
-| `coordenador/` | Coordenador de lock (fila FIFO, lease, token crescente) |
-| `servidor/` | Servidor de reserva (réplica) + `frontend/index.html` |
-| `db/init.sql` | Tabelas e os 40 assentos (A1..E8) |
-| `cliente/cliente.py` | Cliente de linha de comando |
-| `testes/` | Teste de concorrência e teste de falha |
+## Estrutura
 
-## Como rodar
+- `coordenador/` - coordenador de lock
+- `servidor/` - servidor de reserva e a página web (`frontend/index.html`)
+- `db/init.sql` - tabelas e os 40 assentos (A1 a E8)
+- `cliente/cliente.py` - cliente de terminal
+- `testes/` - teste de concorrência e teste de falha
+
+## Rodando
 
 ```bash
 docker compose up --build
 ```
 
-Abra **http://localhost:8001**.
+Depois abrir http://localhost:8001
 
-Para rodar o cliente e os testes na sua máquina:
+Cliente e testes (precisa do `httpx`):
 
 ```bash
-pip install httpx
 python cliente/cliente.py listar
 python cliente/cliente.py reservar C7 --nome Maria
 python cliente/cliente.py reservar C7 --nome Joao --servidor http://localhost:8002
-python testes/teste_concorrencia.py          # sem lock x com lock
-python testes/teste_falha.py                 # lease expirando
+python cliente/cliente.py resetar
+
+python testes/teste_concorrencia.py
+python testes/teste_falha.py
 ```
 
-Para resetar o banco do zero: `docker compose down -v && docker compose up --build`.
+Para zerar o banco: `docker compose down && docker compose up --build`
 
-## Roteiro sugerido para o vídeo
+## Configuração (docker-compose.yml)
 
-1. `docker compose up --build` e abrir o frontend.
-2. Desligar a chave (**SEM lock**) → **Disparar** 20 clientes no C7 → o assento fica vermelho com ×N reservas.
-3. Apagar reservas, ligar a chave (**COM lock**) → disparar de novo → exatamente 1 reserva; o painel do coordenador mostra a fila.
-4. **Servidor cai segurando o lock** → clicar no assento alvo → ver o lease zerar, o evento `EXPIRA` e a reserva acontecer.
-5. Mostrar `docker compose logs coordenador` e rodar `testes/teste_concorrencia.py` para a tabela do relatório.
-6. Extra: `docker compose stop servidor-b` e mostrar que os outros servidores continuam atendendo.
+- `LEASE_SEGUNDOS` (5) - tempo máximo que um servidor pode ficar com o lock
+- `ESPERA_MAXIMA_SEGUNDOS` (20) - quanto tempo um pedido espera na fila
+- `ATRASO_CORRIDA_SEGUNDOS` (0.3) - atraso entre ler e gravar a reserva
 
-## Parâmetros (docker-compose.yml)
-
-| Variável | Padrão | Efeito |
-|---|---|---|
-| `LEASE_SEGUNDOS` | 5 | Tempo máximo que um servidor pode segurar o lock |
-| `ESPERA_MAXIMA_SEGUNDOS` | 20 | Quanto um pedido espera na fila antes de desistir |
-| `ATRASO_CORRIDA_SEGUNDOS` | 0.3 | Atraso entre ler e gravar, para a corrida aparecer na demo |
-
-## Resultado de referência
+## Resultado do teste de concorrência
 
 ```
-Modo        Aceitas  Recusadas  Erros  No banco    Tempo  Veredito
-SEM lock         20          0      0        20    0.41s  FALHA - 20 reservas duplicadas!
-COM lock          1         19      0         1    0.48s  OK - exclusão mútua garantida
+Modo        Aceitas  Recusadas  Erros  No banco    Tempo  Resultado
+SEM lock         20          0      0        20    0.41s  FALHA, 20 reservas duplicadas
+COM lock          1         19      0         1    0.48s  OK, so 1 reserva
 ```
 
-## Quem faz o quê
+## Problemas conhecidos
 
-| Pessoa | Arquivos principais |
-|---|---|
-| 1. Arquitetura e infraestrutura | `docker-compose.yml`, `*/Dockerfile`, `db/init.sql` |
-| 2. Servidor | `servidor/app.py` |
-| 3. Cliente e testes | `cliente/`, `testes/`, `servidor/frontend/` |
-| 4. Mecanismo e relatório | `coordenador/app.py` (+ itens c e d do relatório) |
+- O coordenador é ponto único de falha. Se ele cair ninguém consegue reservar.
+- Se um servidor ficar lento (e não morto), o lease pode expirar com ele ainda na seção crítica.
 
-## Limitações conhecidas (bom material para o item d)
+## Problemas comuns
 
-- O coordenador é **ponto único de falha**: se ele cair, ninguém reserva. Possível extensão: réplicas do coordenador com eleição de líder (Bully).
-- O lease pode expirar com o servidor **lento, mas vivo** → dois servidores na seção crítica. A solução clássica é o *fencing token*: o banco recusa gravações com token mais antigo que o último visto.
-- Ver o `TODO(grupo)` em `coordenador/app.py`, `liberar()`.
+- **pip install falha no build (Arch/firewall):** o build já usa `network: host`. Se ainda falhar,
+  rodar `sudo systemctl restart docker`.
+- **banco não sobe:** conferir as permissões de `db/init.sql` (`chmod 644 db/init.sql`) e rodar
+  `docker compose down` antes de subir de novo.

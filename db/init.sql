@@ -1,11 +1,9 @@
--- Sala de cinema: fileiras A..E, 8 assentos cada (A1..E8)
+-- sala com fileiras A a E, 8 assentos cada
 CREATE TABLE assentos (
     id TEXT PRIMARY KEY
 );
 
--- SEM restrição UNIQUE em "assento" de propósito: assim a condição de
--- corrida (reserva duplicada) fica visível quando o lock está desligado.
--- A garantia de exclusividade vem do coordenador de lock, não do banco.
+-- sem UNIQUE no assento de proposito, pra dar pra ver a reserva duplicada sem o lock
 CREATE TABLE reservas (
     id         SERIAL PRIMARY KEY,
     assento    TEXT NOT NULL REFERENCES assentos(id),

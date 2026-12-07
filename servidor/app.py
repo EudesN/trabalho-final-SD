@@ -1,19 +1,5 @@
-"""
-Servidor de Reserva (réplica)
-=============================
-
-Várias cópias deste serviço rodam ao mesmo tempo (servidor-a, -b, -c), todas
-gravando no MESMO banco. A operação de reservar é:
-
-    ler o assento  ->  (está livre?)  ->  gravar a reserva
-
-Essa sequência é a SEÇÃO CRÍTICA. Se duas réplicas a executarem ao mesmo
-tempo para o mesmo assento, as duas veem "livre" e as duas gravam:
-reserva duplicada (condição de corrida).
-
-Com o modo lock ativo, a réplica pede ao coordenador o lock do assento
-antes de entrar na seção crítica e o libera ao sair.
-"""
+# Servidor de reserva. Rodam 3 copias (servidor-a, b e c), todas no mesmo banco.
+# Com o lock ligado, pede o lock do assento ao coordenador antes de reservar.
 
 import asyncio
 import logging
@@ -30,35 +16,33 @@ from pydantic import BaseModel
 NOME = os.getenv("NOME_SERVIDOR", "servidor-local")
 DB_URL = os.getenv("DATABASE_URL", "postgresql://cinema:cinema@localhost:5432/cinema")
 COORDENADOR = os.getenv("COORDENADOR_URL", "http://localhost:8000")
-# Atraso artificial entre LER e GRAVAR. Alarga a janela da condição de
-# corrida para que o bug apareça de forma confiável na demonstração.
-ATRASO_CORRIDA = float(os.getenv("ATRASO_CORRIDA_SEGUNDOS", "0.3"))
+# atraso entre ler e gravar, senao a condicao de corrida quase nunca aparece
+ATRASO = float(os.getenv("ATRASO_CORRIDA_SEGUNDOS", "0.3"))
 
 logging.basicConfig(level=logging.INFO, format=f"%(asctime)s [{NOME}] %(message)s")
 log = logging.getLogger(NOME)
 
-app = FastAPI(title=f"Servidor de Reserva ({NOME})")
+app = FastAPI(title=f"Servidor {NOME}")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 http = httpx.AsyncClient(timeout=30)
-FRONTEND = Path(__file__).parent / "frontend" / "index.html"
+PAGINA = Path(__file__).parent / "frontend" / "index.html"
 
 
-async def conectar() -> psycopg.AsyncConnection:
+async def conectar():
     return await psycopg.AsyncConnection.connect(DB_URL, autocommit=True)
 
 
-async def lock_ativo(conn) -> bool:
+async def lock_ativo(conn):
     cur = await conn.execute("SELECT valor FROM config WHERE chave = 'lock_ativo'")
     linha = await cur.fetchone()
     return linha is not None and linha[0] == "true"
 
 
-# ----------------------------------------------------------- cliente do lock
-async def pedir_lock(assento: str, dono: str) -> int:
+async def pedir_lock(assento, dono):
     try:
         r = await http.post(f"{COORDENADOR}/lock/adquirir", json={"recurso": assento, "dono": dono})
     except httpx.HTTPError as e:
-        log.error("coordenador inacessível: %s", e)
+        log.error("nao consegui falar com o coordenador: %s", e)
         raise HTTPException(503, "Coordenador de lock indisponível")
     if r.status_code == 408:
         raise HTTPException(503, "Coordenador demorou demais para conceder o lock")
@@ -66,18 +50,17 @@ async def pedir_lock(assento: str, dono: str) -> int:
     return r.json()["token"]
 
 
-async def liberar_lock(assento: str, dono: str, token: int) -> None:
+async def liberar_lock(assento, dono, token):
     try:
         r = await http.post(f"{COORDENADOR}/lock/liberar",
                             json={"recurso": assento, "dono": dono, "token": token})
         if not r.json().get("liberado"):
-            log.warning("liberação de %s ignorada (lease expirou?) token=%s", assento, token)
+            log.warning("liberacao de %s ignorada (lease expirou?) token=%s", assento, token)
     except httpx.HTTPError as e:
-        # Se não der para avisar, o lease expira sozinho no coordenador.
-        log.error("falha ao liberar lock de %s: %s", assento, e)
+        # se nao der pra avisar, o lease expira sozinho no coordenador
+        log.error("erro ao liberar lock de %s: %s", assento, e)
 
 
-# ------------------------------------------------------------------- rotas
 class PedidoReserva(BaseModel):
     assento: str
     cliente: str
@@ -85,45 +68,44 @@ class PedidoReserva(BaseModel):
 
 @app.post("/reservar")
 async def reservar(p: PedidoReserva):
-    p.assento = p.assento.strip().upper()
+    assento = p.assento.strip().upper()
     async with await conectar() as conn:
         usar_lock = await lock_ativo(conn)
     dono = f"{NOME}/{p.cliente}"
     token = None
 
-    # O lock é pedido SEM conexão aberta com o banco: um pedido pode esperar
-    # vários segundos na fila, e segurar uma conexão nesse tempo esgotaria o
-    # limite de conexões do PostgreSQL com muitos clientes simultâneos.
+    # pede o lock antes de abrir a conexao, senao cada pedido na fila
+    # fica segurando uma conexao do postgres enquanto espera
     if usar_lock:
-        token = await pedir_lock(p.assento, dono)
-        log.info("lock OK   %s token=%s cliente=%s", p.assento, token, p.cliente)
+        token = await pedir_lock(assento, dono)
+        log.info("lock OK   %s token=%s cliente=%s", assento, token, p.cliente)
 
     try:
         async with await conectar() as conn:
-            # ---------------- início da SEÇÃO CRÍTICA ----------------
-            cur = await conn.execute("SELECT 1 FROM assentos WHERE id = %s", (p.assento,))
+            # inicio da secao critica
+            cur = await conn.execute("SELECT 1 FROM assentos WHERE id = %s", (assento,))
             if await cur.fetchone() is None:
-                raise HTTPException(404, f"Assento {p.assento} não existe")
+                raise HTTPException(404, f"Assento {assento} não existe")
 
-            cur = await conn.execute("SELECT count(*) FROM reservas WHERE assento = %s", (p.assento,))
+            cur = await conn.execute("SELECT count(*) FROM reservas WHERE assento = %s", (assento,))
             (ocupado,) = await cur.fetchone()
             if ocupado:
-                log.info("recusado  %s já ocupado (cliente=%s)", p.assento, p.cliente)
-                raise HTTPException(409, f"Assento {p.assento} já está reservado")
+                log.info("recusado  %s ja ocupado (cliente=%s)", assento, p.cliente)
+                raise HTTPException(409, f"Assento {assento} já está reservado")
 
-            await asyncio.sleep(ATRASO_CORRIDA)  # janela da condição de corrida
+            await asyncio.sleep(ATRASO)
 
             await conn.execute(
                 "INSERT INTO reservas (assento, cliente, servidor, token) VALUES (%s, %s, %s, %s)",
-                (p.assento, p.cliente, NOME, token),
+                (assento, p.cliente, NOME, token),
             )
-            log.info("RESERVADO %s para %s", p.assento, p.cliente)
-            # ----------------- fim da SEÇÃO CRÍTICA ------------------
+            log.info("RESERVADO %s para %s", assento, p.cliente)
+            # fim da secao critica
     finally:
         if usar_lock:
-            await liberar_lock(p.assento, dono, token)
+            await liberar_lock(assento, dono, token)
 
-    return {"sucesso": True, "assento": p.assento, "cliente": p.cliente,
+    return {"sucesso": True, "assento": assento, "cliente": p.cliente,
             "servidor": NOME, "token": token, "lock": usar_lock}
 
 
@@ -153,7 +135,7 @@ async def mudar_modo(m: Modo):
     async with await conectar() as conn:
         await conn.execute("UPDATE config SET valor = %s WHERE chave = 'lock_ativo'",
                            ("true" if m.lock_ativo else "false",))
-    log.info("modo lock_ativo=%s", m.lock_ativo)
+    log.info("lock_ativo=%s", m.lock_ativo)
     return {"lock_ativo": m.lock_ativo}
 
 
@@ -171,5 +153,5 @@ async def saude():
 
 
 @app.get("/")
-async def frontend():
-    return FileResponse(FRONTEND)
+async def pagina():
+    return FileResponse(PAGINA)

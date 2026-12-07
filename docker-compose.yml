@@ -1,6 +1,4 @@
-# Sistema de reserva de assentos com exclusão mútua distribuída
-#   http://localhost:8001  -> frontend (servido pelo servidor-a)
-#   http://localhost:8000  -> coordenador de lock
+# frontend em http://localhost:8001
 services:
   banco:
     image: postgres:16-alpine
@@ -18,7 +16,9 @@ services:
       - "5432:5432"
 
   coordenador:
-    build: ./coordenador
+    build:
+      context: ./coordenador
+      network: host   # sem isso o pip nao baixava nada no build (firewall)
     environment:
       LEASE_SEGUNDOS: "5"
       ESPERA_MAXIMA_SEGUNDOS: "20"
@@ -26,7 +26,9 @@ services:
       - "8000:8000"
 
   servidor-a: &servidor
-    build: ./servidor
+    build:
+      context: ./servidor
+      network: host
     environment: &env_servidor
       NOME_SERVIDOR: servidor-a
       DATABASE_URL: postgresql://cinema:cinema@banco:5432/cinema
