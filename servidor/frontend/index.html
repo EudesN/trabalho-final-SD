@@ -9,9 +9,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-  /* ------------------------------------------------------------------ tokens
-     Identidade: azul-marinho de sala escura + âmbar do cadeado.
-     O âmbar só aparece onde há LOCK; o vermelho só onde há DUPLICAÇÃO. */
+  /* cores: amarelo = lock, vermelho = reserva duplicada */
   :root {
     --fundo: #F1F2F6;
     --superficie: #FFFFFF;
@@ -49,7 +47,7 @@
   svg.i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
           stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* ------------------------------------------------------------------ topo */
+  /* topo */
   header { display: flex; align-items: center; gap: 24px; flex-wrap: wrap;
            padding: 16px 32px; background: var(--superficie); border-bottom: 1px solid var(--linha); }
   .marca { display: flex; align-items: center; gap: 12px; flex: 1 1 320px; min-width: 0; }
@@ -77,7 +75,7 @@
   .modo button[data-lock="false"][aria-pressed="true"] { color: var(--dup); }
   .modo button[data-lock="true"][aria-pressed="true"] svg { color: var(--lock); }
 
-  /* ------------------------------------------------------------------ layout */
+  /* layout */
   main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px;
          padding: 24px 32px 40px; max-width: 1600px; margin: 0 auto; }
   .col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -91,7 +89,7 @@
   .aviso.on { display: flex; }
   .aviso code { font: 13px var(--mono); background: var(--superficie); padding: 2px 6px; border-radius: 4px; color: var(--tinta); }
 
-  /* ------------------------------------------------------------------ experimentos */
+  /* experimentos */
   .ajustes { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; color: var(--tinta-2); font-size: 13.5px; }
   .ajustes b { color: var(--tinta); }
   .ajustes input[type=range] { width: 140px; accent-color: var(--tinta); vertical-align: middle; }
@@ -112,7 +110,7 @@
   .resultado.info { background: var(--lock-fundo); color: var(--lock-texto); }
   .resultado svg { margin-top: 1px; }
 
-  /* ------------------------------------------------------------------ botões */
+  /* botões */
   .btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
          border: 0; border-radius: var(--raio-in); min-height: 40px; padding: 0 16px; cursor: pointer;
          font: inherit; font-weight: 600; font-size: 14px; background: var(--tinta); color: #fff;
@@ -123,7 +121,7 @@
   .btn.sec { background: var(--superficie); color: var(--tinta); box-shadow: inset 0 0 0 1px var(--linha-forte); }
   .btn.sec:hover { background: var(--fundo); }
   .btn.largo { width: 100%; }
-  /* ícone de "rodando" entra por cima do ícone normal (escala + blur, sem trocar layout) */
+  /* icone girando enquanto o botao roda */
   .btn .ic { position: relative; width: 18px; height: 18px; }
   .btn .ic svg { position: absolute; inset: 0; transition: opacity .3s var(--ease), scale .3s var(--ease), filter .3s var(--ease); }
   .btn .ic .gira { opacity: 0; scale: .25; filter: blur(4px); }
@@ -132,7 +130,7 @@
   .btn[aria-busy="true"] .ic .gira path { animation: girar .8s linear infinite; transform-origin: 12px 12px; }
   @keyframes girar { to { transform: rotate(360deg); } }
 
-  /* ------------------------------------------------------------------ sala */
+  /* sala */
   .sala-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
   .tela { height: 10px; margin: 4px 48px 8px; border-radius: 50% 50% 0 0 / 100% 100% 0 0;
           background: linear-gradient(var(--linha-forte), var(--livre)); }
@@ -190,7 +188,7 @@
   .msg { font-size: 13px; min-height: 20px; color: var(--tinta-2); }
   .msg.bom { color: var(--ok); } .msg.ruim { color: var(--dup); }
 
-  /* ------------------------------------------------------------------ coordenador */
+  /* coordenador */
   .lock-item { border-radius: 12px; background: var(--lock-fundo); padding: 14px 16px; }
   .lock-item + .lock-item { margin-top: 10px; }
   .lock-item .topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -215,7 +213,7 @@
   .log .ENFILEIRA, .log .DESISTE { color: var(--tinta-2); }
   .log code { font: 12px var(--mono); }
 
-  /* ------------------------------------------------------------------ histórico */
+  /* histórico */
   .tabela { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--linha); white-space: nowrap; }
@@ -243,7 +241,7 @@
 </head>
 <body>
 
-<!-- ícones: um traço, currentColor -->
+<!-- icones -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></symbol>
@@ -258,7 +256,7 @@
 
 <header>
   <div class="marca">
-    <!-- marca: o encosto da poltrona é o corpo do cadeado -->
+    <!-- logo -->
     <svg viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M8.5 10V7.5a3.5 3.5 0 0 1 7 0V10" stroke="var(--lock)" stroke-width="2"/>
       <rect x="6" y="10" width="12" height="8" rx="2" fill="var(--tinta)"/>
@@ -408,7 +406,7 @@ const post = (url, corpo) => fetch(url, { method: "POST", headers: { "Content-Ty
 const espera = ms => new Promise(r => setTimeout(r, ms));
 const servidorVivo = () => { const i = est.online.findIndex(Boolean); return SERVIDORES[i < 0 ? 0 : i]; };
 
-// ------------------------------------------------------------------ sala
+// sala
 const sala = $("sala");
 for (const f of FILAS) {
   sala.insertAdjacentHTML("beforeend", `<div class="fila" aria-hidden="true">${f}</div>`);
@@ -457,7 +455,7 @@ function desenharDetalhe() {
   });
 }
 
-// ------------------------------------------------------------------ coordenador
+// coordenador
 const FRASES = {
   CONCEDE:   e => `<b>${esc(e.dono)}</b> recebeu o lock de ${esc(e.recurso)}${e.token ? ` <code>#${e.token}</code>` : ""}`,
   ENFILEIRA: e => `${esc(e.dono)} entrou na fila de ${esc(e.recurso)}${e.posicao ? ` (posição ${e.posicao})` : ""}`,
@@ -486,7 +484,7 @@ function desenharCoordenador(e) {
   }).join("") : `<li><span></span><span class="vazio">Sem eventos ainda. Rode o passo 2 para ver a fila se formar.</span></li>`;
 }
 
-// ------------------------------------------------------------------ leitura periódica
+// leitura periódica
 async function lerAssentos() {
   try {
     const d = await (await fetch(servidorVivo() + "/assentos", { signal: AbortSignal.timeout(2000) })).json();
@@ -522,7 +520,7 @@ setInterval(lerCoordenador, 250);
 setInterval(lerSaude, 1500);
 lerSaude().then(() => { lerAssentos(); lerCoordenador(); });
 
-// ------------------------------------------------------------------ ações
+// ações
 async function mudarModo(ativo) {
   await post(servidorVivo() + "/admin/modo", { lock_ativo: ativo });
   await lerAssentos();

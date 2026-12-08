@@ -84,9 +84,10 @@ class GerenciadorLocks:
     async def liberar(self, recurso, dono, token):
         async with self.mutex:
             atual = self.donos.get(recurso)
-            # TODO: conferir se quem esta liberando ainda e o dono (comparar o token).
-            # Se o lease ja expirou e o lock foi pra outro, isso libera o lock do outro.
-            if atual is None:
+            # se o lease ja expirou o lock pode estar com outro servidor agora,
+            # entao so libera se o token for o da concessao atual
+            if atual is None or atual.token != token:
+                self.registrar("IGNORA", recurso, dono, token=token)
                 return False
             self.registrar("LIBERA", recurso, dono, token=token)
             self.proximo_da_fila(recurso)
